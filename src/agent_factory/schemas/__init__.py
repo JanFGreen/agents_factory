@@ -111,6 +111,16 @@ class ScopeSplit(Model):
     parts: list[SplitPart] = Field(min_length=2, max_length=5)  # in build order: a later part may build on earlier ones
 
 
+class Outcome(Model):
+    """The goal beyond the goal: what the request serves, and next features that would move it further.
+
+    Proposals for the operator, never scope: they land in the decision register, not in this job's spec or plan.
+    """
+
+    serves: str = Field(min_length=1, max_length=300)
+    next_features: list[str] = Field(default=[], max_length=3)
+
+
 class IntakePayload(Model):
     goal: str
     acceptance_criteria: list[str] = []
@@ -120,6 +130,7 @@ class IntakePayload(Model):
     future_directions: list[FutureNeed] = []
     not_doing: list[str] = []  # scope boundaries the request or the answers set; kept in the decision register
     scope_split: ScopeSplit | None = None
+    outcome: Outcome | None = None
 
     @model_validator(mode="after")
     def _unique_decisions(self) -> "IntakePayload":

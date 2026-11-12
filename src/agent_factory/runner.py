@@ -60,6 +60,18 @@ class CheckSpec(BaseModel):
     required: bool = True
     network: Literal["none", "localhost"] = "none"
     stage: Literal["task", "acceptance", "integration"] = "task"
+    # Extra environment of the check; values may use the argv placeholders (e.g. {report}, {worktree}).
+    env: dict[str, str] = {}
+    # Run only in repositories that have this file (in the worktree or at the job base): an opt-in check such as e2e
+    # tests. A file the job deleted still runs the check, so a builder cannot switch it off by removing its config.
+    when_exists: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+
+    @field_validator("when_exists")
+    @classmethod
+    def _inside(cls, path: str | None) -> str | None:
+        if path is not None and ".." in Path(path).parts:
+            raise ValueError(f"when_exists must be a path inside the worktree: {path!r}")
+        return path
 
 
 class PreviewBackend(BaseModel):
@@ -165,7 +177,7 @@ def load_checks(path: Path) -> ChecksManifest:
         if rule.check not in names:
             raise ValueError(f"lessons.{lesson}: unknown check {rule.check!r}")
     for check in manifest.checks:
-        for arg in check.argv:
+        for arg in [*check.argv, *check.env.values()]:
             if "{" in arg and not any(p in arg for p in _PLACEHOLDERS):
                 raise ValueError(f"check {check.name}: unknown placeholder in {arg!r}")
     return manifest
@@ -314,19 +326,22 @@ class TrustedRunner:
         report = scratch / "report.xml"
         values = {"{python}": sys.executable, "{report}": str(report), "{worktree}": str(worktree),
                   "{factory}": str(self.factory_root) if self.factory_root else None, "{base_sha}": base_sha}
-        argv = []
-        for arg in check.argv:
+        if check.when_exists and not self._exists(worktree, check.when_exists, base_sha):
+            return self._not_configured(check, worktree, head_sha, tree_sha)
+        filled: list[str] = []
+        for arg in [*check.argv, *check.env.values()]:
             for key, value in values.items():
                 if key in arg:
                     if value is None:
                         return self._env_error(check, check.argv, worktree, {}, time.time(), f"no value for {key}", head_sha, tree_sha)
                     arg = arg.replace(key, value)
-            argv.append(arg)
+            filled.append(arg)
+        argv = filled[: len(check.argv)]
         policy = SandboxPolicy(
             writable=(worktree, scratch),
             denied_read=tuple(self._denied(worktree)),
             network=check.network,
-            env=dict(extra_env or {}),
+            env={**dict(zip(check.env, filled[len(check.argv):])), **(extra_env or {})},
         )
         env = scrubbed_env(policy, home, tmpdir)
         if shutil.which(argv[0], path=env.get("PATH")) is None:
@@ -473,6 +488,25 @@ class TrustedRunner:
             return ev
         again.flaky_files = failing
         return again
+
+    @staticmethod
+    def _exists(worktree: Path, path: str, base_sha: str | None) -> bool:
+        if (worktree / path).exists():
+            return True
+        if not base_sha:
+            return False
+        probe = subprocess.run(["git", "cat-file", "-e", f"{base_sha}:{path}"], cwd=worktree, capture_output=True)
+        return probe.returncode == 0
+
+    def _not_configured(self, check: CheckSpec, worktree: Path, head_sha, tree_sha) -> CheckEvidence:
+        reason = f"not configured: the repository has no {check.when_exists}"
+        now = time.time()
+        return CheckEvidence(
+            name=check.name, argv=list(check.argv), cwd=str(worktree), env_keys=[], sandbox=self.sandbox.name,
+            started_at=now, ended_at=now, exit_code=None, signal=None, timed_out=False,
+            stdout_artifact=None, stderr_artifact=None, stdout_sha256=digest(b""), stderr_sha256=digest(b""),
+            excerpt=reason, tests=None, verdict=str(GateVerdict.PASS), reason=reason, head_sha=head_sha, tree_sha=tree_sha,
+        )
 
     def _denied(self, worktree: Path) -> list[Path]:
         from .sandbox import default_denied_reads

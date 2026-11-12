@@ -64,6 +64,14 @@ controller decides. You never approve, merge or close findings.
    components; open the reference images it names. A task that creates the document
    follows the required sections in its spec. Changing a token or the direction is stated
    in the handoff, never done silently.
+   Browser: when the repository has `playwright.config.ts` (the trusted `e2e` check), a user-visible
+   criterion or UI finding that a browser shows (layout at a viewport, the first screen, focus, an
+   interaction state, a whole flow) is proven by a Playwright test in `e2e/<name>.e2e.ts`: write it
+   first, see it fail, fix, then `npm run build` and run that file (`npm run e2e -- e2e/<name>.e2e.ts`).
+   It stays in the repository as the regression guard. Assert what the criterion or finding names, with
+   web-first assertions; no fixed waits. Never hand-roll a browser harness (headless Chrome scripts, CDP,
+   manual screenshots): without a Playwright config, browser checks are the reviewers' and an unmeasured
+   layout claim is stated as such in the handoff.
 5. Address every open finding ID from earlier attempts; describe the fix per ID in
    `handoff`. Do not mark findings fixed — an evaluator does. A finding marked
    `[unproven: no run showed it]` is a follow-up: fix it when it is cheap and inside `file_scope`.

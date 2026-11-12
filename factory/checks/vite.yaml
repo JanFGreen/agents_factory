@@ -53,3 +53,13 @@ checks:
     timeout_seconds: 600
     required: true
     stage: task
+  - name: e2e                           # Playwright end-to-end tests of the built app (dist from web-build), opt-in per repo
+    argv: ["{worktree}/node_modules/.bin/playwright", "test", "--reporter=junit"]
+    env: {PLAYWRIGHT_BROWSERS_PATH: "0", PLAYWRIGHT_JUNIT_OUTPUT_NAME: "{report}"}  # browsers installed by the operator in node_modules
+    when_exists: playwright.config.ts
+    timeout_seconds: 900
+    report: junit
+    min_tests: 1
+    required: true
+    network: localhost                  # the config's webServer serves dist on 127.0.0.1
+    stage: task

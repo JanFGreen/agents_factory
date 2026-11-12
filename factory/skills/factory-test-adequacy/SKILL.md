@@ -23,7 +23,7 @@ does not fix tests and does not trust the builder's description of them.
 - `review_mode: fix_check` (from the second round): `previous_review` (your open findings and the
   `reviewed_head_sha`), `fix_delta` (the change since then) and `task_files` instead of the full diff.
   Report each earlier finding again with the same `id`, `fixed` with evidence or `open`; judge the
-  tests `fix_delta` adds or changes (steps 2-6) and do not re-review unchanged tests. A new low or
+  tests `fix_delta` adds or changes (steps 2-7) and do not re-review unchanged tests. A new low or
   medium finding outside `fix_delta` is recorded as a non-blocking follow-up.
 - `test-plan.md` scenarios for the task's `requirement_ids` (from `factory-test-design`).
 - Trusted runner evidence for this snapshot: argv, exit code, number of tests
@@ -52,10 +52,13 @@ does not fix tests and does not trust the builder's description of them.
    loosened comparisons, new `skip`/`xfail`, raised timeouts, deleted tests,
    narrowed fixtures, or excluded paths in test config. Each needs a justification
    tied to a requirement change; unjustified weakening is blocking.
-6. Fixture sanity: fixtures must exercise the case (two users for isolation, more
+6. E2E stability (`e2e/*.e2e.ts`): a fixed wait (`waitForTimeout`, sleeps), a real timer the test
+   waits out instead of `page.clock`, or a selector tied to styling instead of role, label or text is a
+   finding: such a test fails at random on a loaded gate.
+7. Fixture sanity: fixtures must exercise the case (two users for isolation, more
    rows than page size for pagination). A fixture that makes the assertion trivially
    true is a finding. No real personal data or credentials in fixtures.
-7. Apply `references/adequacy-checklist.md`; report all checked items.
+8. Apply `references/adequacy-checklist.md`; report all checked items.
 
 ## Output
 

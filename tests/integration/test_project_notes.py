@@ -69,7 +69,8 @@ def test_integration_records_the_decisions_and_what_is_not_done(make_env, repo):
         "decisions": [{"id": "Q-1", "question": "Which mark?", "why": "Changes the text", "options": ["!", "!!"],
                        "proposed": "!"}, {"id": "Q-2", "question": "Keep [[names]]?", "why": "w", "proposed": "yes"}],
         "future_directions": [{"description": "Localised greetings", "status": "committed_next"}],
-        "not_doing": ["A farewell message"]}))
+        "not_doing": ["A farewell message"],
+        "outcome": {"serves": "Visitors feel welcome", "next_features": ["Greeting by name"]}}))
     env = make_env("trivial", responders={"factory-intake": intake})
     job = env.submit(mode="guided")
     assert env.factory.run(job) == "NEEDS_INFO"
@@ -81,6 +82,9 @@ def test_integration_records_the_decisions_and_what_is_not_done(make_env, repo):
     assert note.startswith(f"# Decisions: {feature_id}") and f"Factory job {job}" in note
     assert "- **Q-1** Which mark? → ! (human)" in note and "- **Q-2** Keep [ [names]]? → yes (accepted)" in note
     assert "## Not doing\n\n- A farewell message\n- Localised greetings (next)" in note
+    # the goal beyond the goal: proposals for the operator, kept out of the spec and the plan
+    assert "## Goal beyond the goal\n\nServes: Visitors feel welcome" in note and "- Greeting by name" in note
+    assert "Greeting by name" not in json.dumps(json.loads(env.store.job(job)["context_json"]).get("spec") or {})
     assert "factory: record the feature's decisions" in sh(repo, "git", "log", "--format=%s", f"factory/{job}")
     assert json.loads(env.store.job(job)["context_json"])["intake"]["not_doing"] == ["A farewell message"]
 

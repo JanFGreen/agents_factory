@@ -33,6 +33,10 @@ OpenSpec change and is later checked by `factory-test-adequacy`.
 3. Choose the cheapest level that observes the behavior: unit for pure logic,
    integration for persistence/contract, e2e for user flows and cross-task effects.
    Every feature has at least one feature-level e2e scenario owned by the parent task.
+   When the repository has `playwright.config.ts`, e2e scenarios are Playwright tests in
+   `e2e/*.e2e.ts`, run by the trusted `e2e` check on every gate; a user-visible layout criterion
+   (first screen at a viewport, nothing cut off or overlapping) is an e2e scenario with a measured
+   assertion. Timers are driven with `page.clock`, never waited out.
 4. Write assertions that a wrong implementation would fail. "Endpoint exists",
    "component renders" or "returns 200" alone is not an assertion of behavior.
 5. Mark `red_expected: true` when the test must fail before the change; a scenario

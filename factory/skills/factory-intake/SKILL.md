@@ -83,6 +83,11 @@ explicitly (`BLOCKED`, controller state `NEEDS_INFO`).
    request or the answers set ("no audio for Polish text", "no import from PDF in this
    feature"): the controller keeps them in the decision register, so later features do not
    build them by accident.
+   Name the goal beyond the goal in `outcome`: `serves`, one line on the outcome the request
+   serves (a lesson tool: "learners keep the words they meet"), and up to 3 `next_features`, one
+   line each, that would move that outcome furthest. They are proposals for the operator: never add
+   them to the goal, criteria or `future_directions` of this feature. Omit `outcome` when the request
+   has no outcome beyond itself (a rename, a dependency bump).
 9. Propose `scope_split` when the request bundles several features that are each
    testable and useful on their own (separate screens or flows, separate data, a UX
    overhaul next to new behaviour), so one spec and one plan would carry them all: a
@@ -109,7 +114,8 @@ Envelope per contract, `kind: "intake"`. Payload:
     "options": ["20", "50", "100"], "proposed": "20, the size of the existing lists", "critical": false}],
   "future_directions": [{"description": "History export", "status": "hypothetical"}],
   "not_doing": ["Operations of other users, also for admins"],
-  "scope_split": null
+  "scope_split": null,
+  "outcome": {"serves": "Users can account for their own spending", "next_features": ["Monthly spending summary"]}
 }
 ```
 

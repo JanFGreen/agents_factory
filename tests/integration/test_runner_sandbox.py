@@ -370,3 +370,38 @@ def test_a_test_check_that_failed_only_outside_the_change_runs_once_more(setup, 
     gate = runner.run_gate([spec], wt, job_id="job-000000000001", head_sha=None, tree_sha=None, changed_files=changed)
     assert str(gate.verdict) == verdict and gate.checks[0].flaky_files == flaky
     assert (wt / "runs.txt").read_text() == ("2" if not changed else "1")
+
+
+def test_check_env_gets_the_placeholders_and_reaches_the_process(setup):
+    runner, wt, _, _ = setup
+    spec = CheckSpec(name="env", argv=[sys.executable, "-c", "import os; print(os.environ['OUT'], os.environ['MODE'])"],
+                     timeout_seconds=30, env={"OUT": "{worktree}/r.xml", "MODE": "0"})
+    ev = run(runner, wt, spec)
+    assert ev.verdict == "PASS" and f"{wt}/r.xml 0" in ev.excerpt
+
+
+def test_an_opt_in_check_runs_only_where_its_file_is_and_deleting_the_file_does_not_skip_it(setup):
+    """e2e tests run in repositories that have a playwright.config.ts; a job that deletes the config still runs them."""
+    runner, wt, _, _ = setup
+    spec = check("e2e", "import sys; sys.exit(1)", when_exists="e2e.config.ts")
+    skipped = run(runner, wt, spec)
+    assert skipped.verdict == "PASS" and skipped.reason.startswith("not configured") and skipped.exit_code is None
+    (wt / "e2e.config.ts").write_text("export default {}\n")
+    assert run(runner, wt, spec).verdict == "FAIL_CODE"
+    for cmd in (["init", "-q"], ["add", "e2e.config.ts"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base"]):
+        subprocess.run(["git", *cmd], cwd=wt, check=True)
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True, check=True).stdout.strip()
+    (wt / "e2e.config.ts").unlink()
+    deleted = runner.run_check(spec, wt, job_id="job-000000000001", head_sha=None, tree_sha=None, base_sha=base)
+    assert deleted.verdict == "FAIL_CODE"
+
+
+def test_opt_in_path_and_env_placeholders_are_validated(tmp_path):
+    from agent_factory.runner import load_checks
+
+    with pytest.raises(ValueError):
+        CheckSpec(name="x", argv=["true"], timeout_seconds=5, when_exists="../outside")
+    manifest = tmp_path / "m.yaml"
+    manifest.write_text("schema_version: 1\nchecks:\n  - {name: x, argv: [\"true\"], timeout_seconds: 5, env: {A: \"{nope}\"}}\n")
+    with pytest.raises(ValueError, match="unknown placeholder"):
+        load_checks(manifest)

@@ -50,6 +50,25 @@ the checkout also gives `BLOCKED_ENV`. Tools cannot write to the linked director
 caches in the repo (e.g. vitest `cacheDir`, `--configLoader runner`). New dependency = the operator
 updates the checkout. Node must be in the factory process `PATH` (e.g. `nvm use 24`).
 
+### End-to-end tests in the browser (`e2e`, `vite.yaml`)
+
+The `e2e` check runs `playwright test` after `web-build` on every task gate, offline in the sandbox
+(localhost only), and only in repositories that have `playwright.config.ts` (`when_exists`; a job that
+deletes the config still runs it and fails). The operator enables it once per repo:
+
+```sh
+npm i -D @playwright/test
+PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium --only-shell   # browsers inside node_modules
+```
+
+`playwright.config.ts` takes tests from `e2e/*.e2e.ts` (test files to the scope rule, invisible to
+vitest), serves `dist` with `node_modules/.bin/vite preview --configLoader runner --port <port>` as its
+`webServer` on a port chosen once per run (parallel lanes; e.g. `4300 + pid % 1000` stored in an
+environment variable the workers inherit), and writes `outputDir` to the temp dir, not the worktree.
+Add `"e2e": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test"` to `package.json`. Builders then prove a
+user-visible criterion or UI finding with an e2e test instead of a hand-made browser script, and it
+stays as a regression guard that runs without agents. Reference setup: tic-tac-toe2.
+
 ## Submitting and running
 
 ```sh
@@ -108,8 +127,10 @@ lists the `factory submit` commands. "Keep it as one feature" goes on as before.
 ### Decision register and documents the request names (`spec.decisions_dir`)
 
 At integration the controller writes `docs/decisions/<feature-id>.md` into the job branch: the
-settled decisions with their source, the chosen approach, and "Not doing" (intake's `not_doing` plus
-future directions that are not built now). Intake, options, spec author, planner and decomposition
+settled decisions with their source, the chosen approach, "Not doing" (intake's `not_doing` plus
+future directions that are not built now) and "Goal beyond the goal": the outcome the request serves
+and up to 3 next features intake proposes toward it (`outcome`; proposals for the operator, never part
+of this job's spec or plan). Intake, options, spec author, planner and decomposition
 review get `project_notes`:
 
 - `named_docs`: tracked documents the request names by path (`docs/PRODUCT.md`) or as a vault

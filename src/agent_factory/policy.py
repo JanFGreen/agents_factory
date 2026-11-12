@@ -131,7 +131,8 @@ def _matches(path: str, patterns: list[str]) -> bool:
     return any(path == pattern or fnmatch.fnmatchcase(path, pattern.replace("[", "[[]")) for pattern in patterns)
 
 
-_JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+# ".e2e.ts": Playwright end-to-end tests (the e2e check of factory/checks/vite.yaml), kept apart from unit runners.
+_JS_TEST = re.compile(r"\.(test|spec|e2e)\.[cm]?[jt]sx?$")
 
 
 # What evaluate_diff enforces, told to the planner and the decomposition reviewer so they plan by

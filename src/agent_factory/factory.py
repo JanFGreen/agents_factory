@@ -841,10 +841,16 @@ class Factory(ParallelLanes):
         not_doing = list(intake.get("not_doing", [])) + later
         if not_doing:
             lines += ["## Not doing", ""] + [f"- {item}" for item in not_doing] + [""]
+        outcome = intake.get("outcome") or {}
+        if outcome:
+            lines += ["## Goal beyond the goal", "", f"Serves: {outcome['serves']}", ""]
+            if outcome.get("next_features"):
+                lines += ["Proposed next features (the operator's decision; not built):", ""] + [
+                    f"- {item}" for item in outcome["next_features"]] + [""]
         known = ctx.get("pre_existing_defects", [])
         if known:
             lines += ["## Known defects (older than this feature)", ""] + [f"- `{k['path']}`: {k['problem']}" for k in known] + [""]
-        if not decisions and not chosen and not not_doing and not known:
+        if not decisions and not chosen and not not_doing and not known and not outcome:
             return
         path = wt / self.cfg.factory.spec.decisions_dir / f"{re.sub(r'[^A-Za-z0-9_.-]', '-', job['feature_id'])}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
