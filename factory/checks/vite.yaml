@@ -3,6 +3,7 @@
 # worktree (read-only, hence the in-repo cacheDir and vitest's runner config loader); checks never
 # reach the network, so a new dependency needs the operator.
 schema_version: 1
+include: [common]          # shared layer: erosion, change-size, sast, hygiene (anti-slop)
 link_from_checkout: ["node_modules"]
 preview:                                 # output of the web-build check, served for UI review in a browser
   static_dir: dist
@@ -29,18 +30,6 @@ checks:
   - name: duplicates                    # EP-4: no new copied block; known clones live in the protected baseline
     argv: ["{worktree}/node_modules/.bin/jscpd", "--config", ".jscpd.json", "--baseline", ".jscpd-baseline.json", "--fail-on-new-clones"]
     timeout_seconds: 300
-    required: true
-    stage: task
-  - name: sast                          # semgrep with the factory's local rules (offline); only code added relative to the job base
-    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/security.yml",
-           "--baseline-commit", "{base_sha}", "--error", "--metrics=off", "--disable-version-check", "--quiet", "."]
-    timeout_seconds: 600
-    required: true
-    stage: task
-  - name: hygiene                       # production readiness and third-party loads in added lines (semgrep, offline)
-    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/hygiene.yml",
-           "--baseline-commit", "{base_sha}", "--error", "--emacs", "--metrics=off", "--disable-version-check", "--quiet", "."]  # one line per finding
-    timeout_seconds: 600
     required: true
     stage: task
   - name: licenses                      # every shipped npm package has an allowed licence (factory/checks/licenses.json)

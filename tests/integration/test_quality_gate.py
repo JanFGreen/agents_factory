@@ -1,0 +1,154 @@
+"""The shared quality layer run for real: each check in the sandbox on a git worktree, judged against the job base."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from agent_factory.evidence import EvidenceStore
+from agent_factory.features import normalize
+from agent_factory.runner import TrustedRunner, load_checks
+from agent_factory.sandbox import get_sandbox
+from agent_factory.state import Store
+
+ROOT = Path(__file__).resolve().parents[2]
+SEMGREP = ROOT / "tools" / "semgrep" / ".venv" / "bin" / "semgrep"
+JOB = "job-000000000001"
+
+
+@pytest.fixture
+def gate(tmp_path):
+    data = tmp_path / "data"
+    store = Store(data / "state.db")
+    wt = data / "worktrees" / JOB
+    wt.mkdir(parents=True)
+    runner = TrustedRunner(get_sandbox(), EvidenceStore(store, data), data / "runs", factory_root=ROOT)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=wt, check=True)
+    return runner, wt
+
+
+def _commit(wt: Path, msg: str) -> str:
+    subprocess.run(["git", "add", "-A"], cwd=wt, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", msg], cwd=wt, check=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _check(manifest: str, name: str):
+    return next(c for c in load_checks(ROOT / "factory" / "checks" / f"{manifest}.yaml").checks if c.name == name)
+
+
+def _run(runner, wt, check, base):
+    return runner.run_check(check, wt, job_id=JOB, head_sha=None, tree_sha=None, base_sha=base)
+
+
+def _branchy(name: str, n: int, indent: str = "") -> str:
+    body = "\n".join(f"{indent}    if x == {i}:\n{indent}        return {i}" for i in range(n))
+    return f"{indent}def {name}(x):\n{body}\n{indent}    return -1\n"
+
+
+def test_erosion_lets_legacy_code_be_but_refuses_new_or_worse_complexity(gate):
+    runner, wt = gate
+    check = _check("common", "erosion")
+    (wt / "app").mkdir()
+    (wt / "app" / "legacy.py").write_text(_branchy("route", 20))
+    base = _commit(wt, "base with a legacy complex function")
+    (wt / "app" / "legacy.py").write_text(_branchy("route", 20) + "\n\ndef helper():\n    return 1\n")
+    (wt / "tests").mkdir()
+    (wt / "tests" / "test_table.py").write_text(_branchy("test_table", 30))  # tests are not measured
+    _commit(wt, "touch the file, add a simple function")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    assert "at the job base: 1 functions" in ok.excerpt and "after the change: 2 functions" in ok.excerpt
+    (wt / "app" / "legacy.py").write_text(_branchy("route", 22))
+    (wt / "app" / "new.ts").write_text(
+        "export function pick(x: number): number {\n"
+        + "\n".join(f"  if (x === {i}) {{ return {i}; }}" for i in range(16)) + "\n  return -1;\n}\n")
+    _commit(wt, "grow the legacy function, add a complex one")
+    bad = _run(runner, wt, check, base)
+    assert bad.verdict == "FAIL_CODE"
+    assert "app/legacy.py:1: route: cyclomatic complexity 23 > 15 (was 21 at the job base)" in bad.excerpt
+    assert "app/new.ts:1: pick: cyclomatic complexity 17 > 15 (new function)" in bad.excerpt
+    assert "test_table" not in bad.excerpt
+
+
+def test_change_size_reports_the_balance_and_refuses_an_unreviewable_task(gate):
+    runner, wt = gate
+    check = _check("common", "change-size")
+    (wt / "app.py").write_text("".join(f"X{i} = {i}\n" for i in range(50)))
+    base = _commit(wt, "base")
+    (wt / "app.py").write_text("".join(f"X{i} = {i}\n" for i in range(40)))
+    (wt / "test_app.py").write_text("def test_x():\n    assert True\n")
+    (wt / "package-lock.json").write_text("{}\n" * 5000)  # lockfiles are not counted
+    _commit(wt, "shrink")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    assert "source: +0 / -10 (net -10)" in ok.excerpt and "tests: +2 / -0" in ok.excerpt
+    (wt / "big.py").write_text("".join(f"Y{i} = {i}\n" for i in range(1200)))  # untracked files count too
+    bad = _run(runner, wt, check, base)
+    assert bad.verdict == "FAIL_CODE" and "touches 1210 source lines (limit 1000)" in bad.excerpt
+
+
+def test_python_lint_checks_only_touched_files_with_the_factory_rules(gate):
+    runner, wt = gate
+    check = _check("default", "lint")
+    (wt / "legacy.py").write_text('import os\nprint("%s" % 1)\n')  # pre-existing problems in a file nobody touches
+    (wt / "ruff.toml").write_text('[lint]\nignore = ["UP031", "F401"]\n')  # the repo's config is not consulted
+    base = _commit(wt, "base")
+    (wt / "clean.py").write_text('def greet(name: str) -> str:\n    return f"Hello {name}"\n')
+    _commit(wt, "clean")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    (wt / "slop.py").write_text('from typing import List\n\n\ndef greet(names: List[str]) -> str:\n    return "Hello %s" % names\n')
+    bad = _run(runner, wt, check, base)  # an untracked new file is linted as well
+    assert bad.verdict == "FAIL_CODE", bad.excerpt
+    assert "UP031" in bad.excerpt and "UP006" in bad.excerpt and "legacy.py" not in bad.excerpt
+
+
+@pytest.mark.skipif(not SEMGREP.exists(), reason="NOT_RUN: pinned semgrep not installed (uv sync --project tools/semgrep)")
+def test_hygiene_refuses_anti_slop_patterns_in_three_languages(gate):
+    runner, wt = gate
+    check = _check("common", "hygiene")
+    (wt / "src").mkdir()
+    (wt / "src" / "old.py").write_text("try:\n    x()\nexcept:\n    pass\n")  # pre-existing: not this change's fault
+    base = _commit(wt, "base")
+    (wt / "src" / "ok.py").write_text("def load(p):\n    try:\n        return read(p)\n    except FileNotFoundError:\n        return None\n")
+    (wt / "src" / "ok.ts").write_text("export function run() { try { x(); } catch (e) { report(e); } }\n"
+                                       "// @ts-expect-error -- the library types miss the overload\n")
+    _commit(wt, "clean")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    (wt / "src" / "bad.py").write_text("def load(p):\n    try:\n        return read(p)\n    except Exception:\n        return None\n"
+                                       "\nY = f()  # type: ignore\n")
+    (wt / "src" / "bad.ts").write_text("export function run() { try { x(); } catch {} }\nconst v = w as any;\n")
+    (wt / "src" / "Bad.java").write_text("class Bad { void a() { try { x(); } catch (Exception e) {} } }\n")
+    _commit(wt, "slop")
+    bad = _run(runner, wt, check, base)
+    assert bad.verdict == "FAIL_CODE"
+    for rule in ("broad-error-to-default-py", "type-check-escape-py", "swallowed-error-js", "type-check-escape-ts",
+                 "swallowed-error-java"):
+        assert rule in bad.excerpt, rule
+    assert "old.py" not in bad.excerpt and "ok.py" not in bad.excerpt
+
+
+def test_submit_uses_the_manifest_of_the_detected_stack(make_env):
+    env = make_env("trivial")
+    feature = normalize({"original_request": "Greet louder.", "acceptance_criteria": []}, source_kind="cli", repo_id="greeter")
+    python_job = env.factory.submit(feature, env.repo)
+    assert "checks_manifest" not in env.store.job_context(python_job)  # Python: the default manifest
+    (env.repo / "package.json").write_text(json.dumps({"devDependencies": {"vite": "7"}}))
+    other = normalize({"original_request": "Greet in colour.", "acceptance_criteria": []}, source_kind="cli", repo_id="greeter")
+    vite_job = env.factory.submit(other, env.repo)
+    assert env.store.job_context(vite_job)["checks_manifest"] == "vite"
+    named = normalize({"original_request": "Greet twice.", "acceptance_criteria": []}, source_kind="cli", repo_id="greeter")
+    assert env.store.job_context(env.factory.submit(named, env.repo, checks="node"))["checks_manifest"] == "node"
+
+
+def test_on_risk_sends_a_sampled_candidate_to_a_human(make_env):
+    env = make_env("trivial", **{"merge.enabled": True, "merge.human_interaction": "on_risk", "merge.human_review_sample_rate": 1.0})
+    job = env.submit()
+    assert env.factory.run(job) == "AWAITING_HUMAN_MERGE"
+    reasons = json.loads(env.events(job, "merge.human_required")[0]["payload_json"])["reasons"]
+    assert reasons == ["random review sample (100% of candidates)"]

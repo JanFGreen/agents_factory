@@ -94,6 +94,7 @@ _SUPPRESSION = [
     re.compile(r"#\s*noqa\s*$|#\s*noqa:.*\b(C901|PLR09\d\d)\b"),  # bare noqa silences every rule
     re.compile(r"#\[allow\(clippy::(cognitive_complexity|too_many_arguments|too_many_lines)"),
     re.compile(r"CHECKSTYLE:OFF|@SuppressWarnings\(\s*\"(PMD|checkstyle)"),
+    re.compile(r"\bnosemgrep\b"),  # switches the sast and hygiene checks off for the line
 ]
 _DOCS = re.compile(r"\.(md|mdx|rst|txt|adoc)$")  # prose may name a suppression without using one
 _REMOVED_TEST = re.compile(r"^-\s*(def|async def)\s+test_\w+|^-\s*(it|test)\(")

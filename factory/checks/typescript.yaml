@@ -1,0 +1,39 @@
+# Trusted check manifest for TypeScript/JavaScript repos without Vite or Expo: libraries, Node services, CLIs
+# (vitest + tsc + eslint + jscpd + licences; the shared layer adds the language-independent checks).
+# Dependencies are installed by the operator in the repo checkout (`npm ci`) and linked into each
+# worktree (read-only, hence the in-repo cacheDir and vitest's runner config loader); checks never
+# reach the network, so a new dependency needs the operator.
+schema_version: 1
+include: [common]          # shared layer: erosion, change-size, sast, hygiene (anti-slop)
+link_from_checkout: ["node_modules"]
+checks:
+  - name: unit
+    argv: ["{worktree}/node_modules/.bin/vitest", "run", "--configLoader", "runner", "--reporter=default", "--reporter=junit", "--outputFile.junit={report}"]
+    timeout_seconds: 900
+    report: junit
+    min_tests: 1
+    required: true
+    network: localhost
+    stage: task
+  - name: typecheck
+    argv: ["{worktree}/node_modules/.bin/tsc", "--noEmit", "-p", "tsconfig.json"]
+    when_exists: tsconfig.json          # plain JavaScript repos have no type check
+    timeout_seconds: 600
+    required: true
+    stage: task
+  - name: lint
+    argv: ["{worktree}/node_modules/.bin/eslint", ".", "--max-warnings=0"]
+    timeout_seconds: 600
+    required: true
+    stage: task
+  - name: duplicates                    # EP-4: no new copied block; known clones live in the protected baseline
+    argv: ["{worktree}/node_modules/.bin/jscpd", "--config", ".jscpd.json", "--baseline", ".jscpd-baseline.json", "--fail-on-new-clones"]
+    when_exists: .jscpd.json
+    timeout_seconds: 300
+    required: true
+    stage: task
+  - name: licenses                      # every shipped npm package has an allowed licence (factory/checks/licenses.json)
+    argv: ["{python}", "{factory}/factory/checks/licenses.py"]
+    timeout_seconds: 120
+    required: true
+    stage: task

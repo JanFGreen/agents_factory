@@ -78,6 +78,7 @@ def make_factory_dir(tmp_path: Path, **overrides: Any) -> Path:
     models = yaml.safe_load((target / "models.yaml").read_text())
     cfg["data_dir"] = str(tmp_path / "data")
     cfg["budget"]["plan_approval"] = "off"  # tests that exercise the approval stop turn it back on
+    cfg["merge"]["human_review_sample_rate"] = 0.0  # random job ids must not make on_risk tests wait by chance
     models["decision_model"]["provider"] = "none"  # tests never call an external decision model
     workflow = yaml.safe_load((target / "workflow.yaml").read_text())
     impl = workflow["implementation"]  # tests that exercise the gate fix-up or the demotion turn them back on

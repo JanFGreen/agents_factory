@@ -294,6 +294,9 @@ class Merge(Strict):
     # diff above this many changed lines, tests and docs not counted. Code defaults (config.yaml is in the policy digest).
     human_review_triggers: list[str] = ["auth", "secrets", "dependency", "migration"]
     human_review_max_changed_lines: int | None = Field(default=1500, ge=1)
+    # `on_risk` also asks a human for this share of the candidates no other rule sends (picked by a hash of the job id,
+    # so a job does not change its mind on resume): reviewing a sample keeps calibrating what the gate lets through.
+    human_review_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     approval_timeout_action: Literal["wait", "cancel"]
     require_current_head: Literal[True]
     require_required_checks: Literal[True]

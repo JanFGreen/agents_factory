@@ -39,8 +39,10 @@ The repo must have `.git` and an `origin` remote (the worktree is created from `
 configuration change made by the operator. Without `--base-branch` the base branch is determined from
 `origin/HEAD` or `ls-remote`. Registry: `data_dir/repos.json`.
 
-`--checks <name>` selects the trusted manifest `factory/checks/<name>.yaml` for the repo (default
-`default.yaml`, pytest). The name is stored in the job context at `submit`, so a job does not change
+`--checks <name>` selects the trusted manifest `factory/checks/<name>.yaml` for the repo. Without it the
+stack is detected from the repo's build files (`stacks.py`): `pom.xml` → `java`, `build.gradle[.kts]` →
+`java-gradle`, `package.json` with `expo` → `node`, with `vite` → `vite`, otherwise → `typescript`; anything
+else (Python, or no known build file) → `default` (pytest + ruff). The name is stored in the job context at `submit`, so a job does not change
 its manifest midway; the digest of the `checks/` directory still invalidates results after an edit.
 `node.yaml` (vitest + `tsc` + `eslint --max-warnings=0` + `expo export --platform web`) has
 `link_from_checkout: ["node_modules"]`: the operator runs `npm ci` in the repo checkout, and each
@@ -49,6 +51,34 @@ worktree gets a symlink to those dependencies (checks have no network). The link
 the checkout also gives `BLOCKED_ENV`. Tools cannot write to the linked directory (sandbox), so keep
 caches in the repo (e.g. vitest `cacheDir`, `--configLoader runner`). New dependency = the operator
 updates the checkout. Node must be in the factory process `PATH` (e.g. `nvm use 24`).
+
+### Shared quality layer (`common.yaml`) and language manifests
+
+Every language manifest has `include: [common]`: the language-independent checks are written once and run
+after the manifest's own (native tests, types, idiomatic lint). All of them run offline in the sandbox
+and judge only what the change did relative to the job base, so legacy code never blocks a task:
+
+| Check | What it refuses |
+|---|---|
+| `erosion` (`checks/erosion.py`, lizard: Python, TS/JS, Java and ~20 more) | a new function above cyclomatic complexity 15, 120 lines or 6 parameters, or an existing one made worse on any of them; tests and generated code are not measured. Prints the changed files' totals before and after. |
+| `change-size` (`checks/changesize.py`) | more than 1000 changed source lines in a task. Prints lines added/deleted for source, tests, docs and data, and the new files, on every task (lockfiles and generated files not counted). |
+| `sast` | semgrep security rules (`semgrep/security.yml`). |
+| `hygiene` | `semgrep/hygiene.yml`: debug leftovers, `TODO`, localhost URLs, third-party loads, and anti-slop patterns: swallowed errors (Python, JS/TS, Java), every exception turned into an empty result, `as any`, a bare `@ts-expect-error`/`# type: ignore`/`eslint-disable-next-line`, `@SuppressWarnings("all")`, `printStackTrace()`. |
+
+`nosemgrep` in an added line is a policy violation like `@ts-ignore`. Language manifests: `default` (Python:
+pytest, `ruff` with the factory's own rules — `--isolated`, so a repo's config cannot switch them off — on
+the files the change touches: `UP` catches Python-2 habits such as `%` formatting), `typescript` (vitest,
+`tsc` if `tsconfig.json`, eslint, jscpd if `.jscpd.json`, licences), `vite`, `node`, and the **experimental**
+`java` (Maven, read-only chained repo `m2repo`) and `java-gradle` (Gradle, `GRADLE_RO_DEP_CACHE`), both not yet
+run on a real job; their headers say how the operator fills the offline dependency cache.
+
+`factory erosion --repo-id <id> [--write]` measures the whole repo at its base branch with the same rules,
+keeps a dated snapshot in `data_dir/erosion/<id>/`, prints the trend and the worst functions, and, when more
+than 5% of functions are above the limit (`--max-high-share`) or their number grew since the last snapshot,
+writes a refactoring feature request (behaviour unchanged, existing tests unchanged) to submit.
+
+With `merge.human_interaction: on_risk`, `merge.human_review_sample_rate` (config: 0.1) also sends that share
+of the candidates no other rule sends to a human, picked by a hash of the job id (stable across resumes).
 
 ### End-to-end tests in the browser (`e2e`, `vite.yaml`)
 
@@ -458,8 +488,8 @@ reported the last one, but rated it `low`. Three controls address this class:
   shown to others; product claims. A legal-exposure finding is at least `medium` and blocking
   (severity table in `_shared/contract.md`). When the answer needs an operator decision (a
   licence policy, a legal basis), the finding names that decision.
-- **Deterministic hygiene and licences (gate).** Two trusted checks in `checks/node.yaml` and
-  `checks/vite.yaml` move what the prompts ask for into code. `hygiene` (semgrep,
+- **Deterministic hygiene and licences (gate).** Two trusted checks (`hygiene` in the shared layer
+  `checks/common.yaml`, `licenses` in `checks/node.yaml` and `checks/vite.yaml`) move what the prompts ask for into code. `hygiene` (semgrep,
   `checks/semgrep/hygiene.yml`, only lines the change adds) refuses `console.log/debug/trace`
   outside tests, debugger statements, `TODO/FIXME/XXX/HACK`, hard-coded `localhost` URLs and
   scripts, styles, fonts or images loaded from a third-party server (each visit sends the user's
@@ -768,7 +798,7 @@ Deterministic checks run before the agent review:
   pass) and key-shaped literals: private key, AWS, GitHub, OpenAI/Anthropic, Google,
   Slack, Stripe live, JWT, and outside tests also `password = "<random value>"`. The result is FAIL_POLICY
   with the file and line. The value never goes into evidence;
-- **`sast`** (`node.yaml` and `default.yaml` manifests): pinned semgrep (`tools/semgrep`, `uv sync --project tools/semgrep`)
+- **`sast`** (shared layer `common.yaml`, every language manifest): pinned semgrep (`tools/semgrep`, `uv sync --project tools/semgrep`)
   with the local rules `factory/checks/semgrep/security.yml`. Works offline, with no network in the sandbox,
   `--metrics=off`. With `--baseline-commit {base_sha}` it reports only code added by the job.
   The rules cover eval, command and SQL injection, HTML sinks (XSS), weak randomness and password hashes,

@@ -6,6 +6,7 @@ input identity; text in an agent reply or a file in the repo can never satisfy o
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from enum import StrEnum
@@ -151,6 +152,14 @@ class TransitionRefused(RuntimeError):
 class GuardResult:
     ok: bool
     reason: str
+
+
+def in_review_sample(job_id: str, rate: float) -> bool:
+    """Whether the job falls in the human review sample: a stable draw from its id, uniform over [0, 1)."""
+    if rate <= 0:
+        return False
+    draw = int(hashlib.sha256(job_id.encode()).hexdigest()[:8], 16) / 0x1_0000_0000
+    return draw < rate
 
 
 class Controller:
@@ -365,6 +374,8 @@ class Controller:
             reasons.append(f"changes {', '.join(kinds)}")
         if merge.human_review_max_changed_lines and signals["changed_lines"] > merge.human_review_max_changed_lines:
             reasons.append(f"{signals['changed_lines']} changed lines (> {merge.human_review_max_changed_lines})")
+        if not reasons and in_review_sample(job_id, merge.human_review_sample_rate):
+            reasons.append(f"random review sample ({merge.human_review_sample_rate:.0%} of candidates)")
         return reasons
 
     def valid_approval(self, job_id: str) -> bool:

@@ -91,7 +91,8 @@ def test_shipped_node_manifest_is_valid():
 
     manifest = load_checks(Path(__file__).resolve().parents[2] / "factory" / "checks" / "node.yaml")
     assert manifest.link_from_checkout == ["node_modules"]
-    assert {c.name for c in manifest.for_stage("task")} == {"unit", "typecheck", "lint", "duplicates", "sast", "hygiene", "licenses", "web-build"}
+    assert [c.name for c in manifest.for_stage("task")] == ["unit", "typecheck", "lint", "duplicates", "licenses", "web-build",
+                                                           "erosion", "change-size", "sast", "hygiene"]  # + shared layer
 
 
 def test_shipped_vite_manifest_is_valid():
@@ -100,9 +101,11 @@ def test_shipped_vite_manifest_is_valid():
     manifest = load_checks(Path(__file__).resolve().parents[2] / "factory" / "checks" / "vite.yaml")
     assert manifest.link_from_checkout == ["node_modules"] and manifest.preview.static_dir == "dist"
     names = [c.name for c in manifest.for_stage("task")]
-    assert names == ["unit", "typecheck", "lint", "duplicates", "sast", "hygiene", "licenses", "web-build", "e2e"]
+    assert names == ["unit", "typecheck", "lint", "duplicates", "licenses", "web-build", "e2e",
+                     "erosion", "change-size", "sast", "hygiene"]  # + shared layer
     assert all(c.network == "none" for c in manifest.checks if c.name not in ("unit", "e2e"))
-    e2e = manifest.checks[-1]  # after web-build: it serves the dist that check wrote
+    e2e = manifest.checks[names.index("e2e")]
+    assert names.index("e2e") > names.index("web-build")  # it serves the dist that check wrote
     assert e2e.when_exists == "playwright.config.ts" and e2e.report == "junit" and e2e.min_tests >= 1 and e2e.required
     assert e2e.env["PLAYWRIGHT_BROWSERS_PATH"] == "0"  # the operator's browsers in node_modules: no download, no HOME
 

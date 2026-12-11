@@ -201,12 +201,15 @@ def cmd_init(args) -> int:
     if args.checks and not (cfg.factory_dir / "checks" / f"{args.checks}.yaml").exists():
         print(f"unknown checks manifest {args.checks!r} (expected factory/checks/{args.checks}.yaml)", file=sys.stderr)
         return EXIT_USAGE
-    repos[repo_id] = {"path": str(repo), "base_branch": args.base_branch, "mode": args.mode, "checks": args.checks}
+    from .stacks import checks_for
+
+    checks = args.checks or checks_for(repo, cfg.factory_dir / "checks")  # detected from the repo's build files
+    repos[repo_id] = {"path": str(repo), "base_branch": args.base_branch, "mode": args.mode, "checks": checks}
     _repos_file(cfg).parent.mkdir(parents=True, exist_ok=True)
     _repos_file(cfg).write_text(json.dumps(repos, indent=2))
     with store.tx() as conn:
         store.event(conn, None, "repo.registered", {"repo_id": repo_id, "path": str(repo), "mode": args.mode})
-    _out(args, {"repo_id": repo_id, **repos[repo_id]}, f"registered {repo_id} -> {repo}")
+    _out(args, {"repo_id": repo_id, **repos[repo_id]}, f"registered {repo_id} -> {repo} (checks: {checks})")
     return EXIT_OK
 
 
@@ -735,7 +738,10 @@ def cmd_lessons(args) -> int:
     if repo is None:
         print(f"refused: unknown repo id {args.repo_id!r} (see `factory init`)", file=sys.stderr)
         return EXIT_REFUSED
-    manifest = load_checks(cfg.factory_dir / "checks" / f"{repo.get('checks') or 'default'}.yaml")
+    from .stacks import checks_for
+
+    name = repo.get("checks") or checks_for(Path(repo["path"]), cfg.factory_dir / "checks")
+    manifest = load_checks(cfg.factory_dir / "checks" / f"{name}.yaml")
     policy = cfg.factory.lessons
     found = recurring(store, str(Path(repo["path"]).resolve()), classes={**CLASSES, **policy.classes},
                       enforced=manifest.lessons, min_jobs=args.min_jobs or policy.min_jobs)
@@ -752,6 +758,40 @@ def cmd_lessons(args) -> int:
                 if c["enforced_by"] else "; not enforced by any check") for c in found]
     lines += [f"factory submit --file {f} --repo-id {args.repo_id}" for f in files]
     _out(args, {"lessons": found, "files": files}, "\n".join(lines) or "no recurring defect classes")
+    return EXIT_OK
+
+
+def cmd_erosion(args) -> int:
+    from . import erosion
+
+    cfg, _ = _load(args)
+    repo = _repos(cfg).get(args.repo_id)
+    if repo is None:
+        print(f"refused: unknown repo id {args.repo_id!r} (see `factory init`)", file=sys.stderr)
+        return EXIT_REFUSED
+    history = cfg.data_dir() / "erosion" / args.repo_id
+    before = erosion.previous(history)
+    try:
+        now = erosion.snapshot(Path(repo["path"]), repo.get("base_branch") or "HEAD",
+                               erosion.measure_module(cfg.factory_dir), args.ccn)
+    except subprocess.CalledProcessError as exc:
+        print(f"cannot read {repo['path']}: {exc.stderr.strip()}", file=sys.stderr)
+        return EXIT_USAGE
+    history.mkdir(parents=True, exist_ok=True)
+    (history / f"{now['date']}.json").write_text(json.dumps(now, indent=2))
+    why = erosion.needs_refactor(now, before, args.max_high_share)
+    files = []
+    if why and args.write:
+        out = history / f"REFACTOR-{now['date']}.yaml"
+        out.write_text(yaml.safe_dump(erosion.proposal(args.repo_id, now, why), allow_unicode=True, sort_keys=False))
+        files.append(str(out))
+    trend = (f" (was {before['high']} of {before['functions']}, average {before['avg_ccn']}, on {before['date']})" if before else "")
+    lines = [f"{now['functions']} functions, {now['high']} above complexity {now['ccn_limit']} ({now['high_share']:.1%}),"
+             f" average complexity {now['avg_ccn']}{trend}"]
+    lines += [f"  {f['path']}:{f['line']} {f['name']}: complexity {f['ccn']}, {f['nloc']} lines" for f in now["worst"]]
+    lines += [f"refactoring advised: {w}" for w in why] or ["no refactoring needed"]
+    lines += [f"factory submit --file {f} --repo-id {args.repo_id}" for f in files]
+    _out(args, {**now, "refactor_reasons": why, "files": files}, "\n".join(lines))
     return EXIT_OK
 
 
@@ -775,7 +815,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--mode", required=True, choices=["offline", "local", "pr", "automerge", "release"])
     s.add_argument("--repo-id")
     s.add_argument("--base-branch")
-    s.add_argument("--checks", help="checks manifest name in factory/checks/ (default: default)")
+    s.add_argument("--checks", help="checks manifest name in factory/checks/ (default: detected from the repo's build files)")
     s.set_defaults(fn=cmd_init)
     s = sub.add_parser("submit")
     s.add_argument("--file")
@@ -916,6 +956,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--min-jobs", type=int)
     s.add_argument("--write", action="store_true", help="write a feature request per class to submit")
     s.set_defaults(fn=cmd_lessons)
+    s = sub.add_parser("erosion", help="complexity of a repo over time, and a refactoring request when it erodes")
+    s.add_argument("--repo-id", required=True)
+    s.add_argument("--ccn", type=int, default=15, help="complexity limit per function (as the erosion check)")
+    s.add_argument("--max-high-share", type=float, default=0.05, help="share of functions above the limit that asks for a refactoring")
+    s.add_argument("--write", action="store_true", help="write a refactoring feature request to submit")
+    s.set_defaults(fn=cmd_erosion)
     s = sub.add_parser("eval")
     s.add_argument("--suite", required=True)
     s.add_argument("--profile", required=True, choices=["full", "single-agent"])

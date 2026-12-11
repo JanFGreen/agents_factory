@@ -1,5 +1,8 @@
-# Trusted command manifest. Stored in the controller, not in the job branch.
+# Trusted command manifest for Python repositories (the default: also used when no build file names another stack).
+# Stored in the controller, not in the job branch. The shared layer (common.yaml) adds the language-independent
+# checks: complexity ratchet, change size, SAST, hygiene and anti-slop rules.
 schema_version: 1
+include: [common]
 checks:
   - name: unit
     argv: ["{python}", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml={report}"]
@@ -9,9 +12,14 @@ checks:
     required: true
     network: localhost
     stage: task
-  - name: sast                          # semgrep with the factory's local rules (offline); only code added relative to the job base
-    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/security.yml",
-           "--baseline-commit", "{base_sha}", "--error", "--metrics=off", "--disable-version-check", "--quiet", "."]
-    timeout_seconds: 600
+  # Idiomatic Python on the files the change touches (ruff, the factory's own rule set: --isolated ignores the repo's
+  # config, so a task cannot switch rules off). UP catches Python-2 habits agents bring back (`%` formatting instead of
+  # f-strings, `typing.List`), B likely bugs, SIM needless constructs, F undefined/unused names, E7/E9 syntax and
+  # bare `except`. B008 is off: FastAPI's `Depends()` defaults are the framework's idiom.
+  - name: lint
+    argv: ["{python}", "{factory}/factory/checks/changed.py", "--base", "{base_sha}", "--ext", ".py", "--ext", ".pyi", "--",
+           "{python}", "-m", "ruff", "check", "--isolated", "--no-cache", "--target-version", "py39",
+           "--select", "E4,E7,E9,F,B,UP,SIM", "--ignore", "B008,SIM108", "--output-format", "concise"]
+    timeout_seconds: 300
     required: true
     stage: task

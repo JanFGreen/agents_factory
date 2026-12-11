@@ -64,12 +64,12 @@ class CheckSpec(BaseModel):
     env: dict[str, str] = {}
     # Run only in repositories that have this file (in the worktree or at the job base): an opt-in check such as e2e
     # tests. A file the job deleted still runs the check, so a builder cannot switch it off by removing its config.
-    when_exists: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+    when_exists: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")  # dotfiles too (.jscpd.json)
 
     @field_validator("when_exists")
     @classmethod
     def _inside(cls, path: str | None) -> str | None:
-        if path is not None and ".." in Path(path).parts:
+        if path is not None and (".." in Path(path).parts or path in (".", "./")):
             raise ValueError(f"when_exists must be a path inside the worktree: {path!r}")
         return path
 
@@ -146,6 +146,9 @@ class ChecksManifest(BaseModel):
 
     schema_version: Literal[1]
     checks: list[CheckSpec]
+    # Shared layers (manifest names in the same directory, e.g. "common") whose checks run after this manifest's own:
+    # the language-independent checks are written once, and each language manifest adds only its native tools.
+    include: list[str] = []
     # Dependency directories (e.g. node_modules) the operator installed in the repo checkout;
     # linked read-only into each worktree because checks run without network.
     link_from_checkout: list[str] = []
@@ -171,8 +174,22 @@ class ChecksManifest(BaseModel):
 
 
 def load_checks(path: Path) -> ChecksManifest:
-    manifest = ChecksManifest.model_validate(load_yaml(path))
-    names = {c.name for c in manifest.checks}
+    raw = load_yaml(path)
+    manifest = ChecksManifest.model_validate(raw)
+    if manifest.include:
+        checks, lessons = list(raw.get("checks") or []), dict(raw.get("lessons") or {})
+        for name in manifest.include:
+            if not CHECKS_NAME.match(name):
+                raise ValueError(f"include: invalid checks manifest name {name!r}")
+            layer = ChecksManifest.model_validate(load_yaml(path.parent / f"{name}.yaml"))
+            if layer.include or layer.preview or layer.link_from_checkout:
+                raise ValueError(f"include {name!r}: a shared layer has only checks and lessons (no include, preview or links)")
+            checks += [c.model_dump() for c in layer.checks]
+            lessons.update({k: v.model_dump() for k, v in layer.lessons.items() if k not in lessons})
+        manifest = ChecksManifest.model_validate({**raw, "checks": checks, "lessons": lessons})
+    names = [c.name for c in manifest.checks]
+    if dup := sorted({n for n in names if names.count(n) > 1}):
+        raise ValueError(f"check names must be unique (also across included layers): {', '.join(dup)}")
     for lesson, rule in manifest.lessons.items():
         if rule.check not in names:
             raise ValueError(f"lessons.{lesson}: unknown check {rule.check!r}")

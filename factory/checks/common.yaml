@@ -1,0 +1,27 @@
+# Shared layer of every language manifest (`include: [common]`): the language-independent back pressure.
+# Each language manifest adds only its native tools (tests, types, idiomatic lint). All checks here run offline in the
+# sandbox and judge only what the change added relative to the job base, so legacy code does not block a task.
+schema_version: 1
+checks:
+  - name: erosion                       # complexity ratchet (lizard): no new complex function, no complex function made worse
+    argv: ["{python}", "{factory}/factory/checks/erosion.py", "--base", "{base_sha}", "--ccn", "15", "--nloc", "120", "--params", "6"]
+    timeout_seconds: 300
+    required: true
+    stage: task
+  - name: change-size                   # lines added/deleted in source, tests, docs; a task too big to review fails
+    argv: ["{python}", "{factory}/factory/checks/changesize.py", "--base", "{base_sha}", "--max-source-lines", "1000"]
+    timeout_seconds: 120
+    required: true
+    stage: task
+  - name: sast                          # semgrep with the factory's local rules (offline); only code added relative to the job base
+    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/security.yml",
+           "--baseline-commit", "{base_sha}", "--error", "--metrics=off", "--disable-version-check", "--quiet", "."]
+    timeout_seconds: 600
+    required: true
+    stage: task
+  - name: hygiene                       # production readiness, third-party loads and anti-slop patterns in added lines (semgrep, offline)
+    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/hygiene.yml",
+           "--baseline-commit", "{base_sha}", "--error", "--emacs", "--metrics=off", "--disable-version-check", "--quiet", "."]  # one line per finding
+    timeout_seconds: 600
+    required: true
+    stage: task

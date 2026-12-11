@@ -46,3 +46,100 @@ rules:
       - pattern-regex: '<(script|link|img|iframe|source|video|audio)\b[^>]*\b(src|href)\s*=\s*\{?\s*["''`](https?:)?//'
       - pattern-regex: '@import\s+(url\(\s*)?["'']?(https?:)?//'
       - pattern-regex: '\burl\(\s*["'']?(https?:)?//'
+  # --- Anti-slop: patterns agents add that hide failures or switch the gate off. Tests are measured too where the
+  # pattern is just as harmful there (a swallowed error makes a test pass for the wrong reason).
+  - id: debug-stack-trace
+    languages: [java]
+    severity: ERROR
+    message: "printStackTrace() left in the code: it bypasses the logger and loses the error in production. Log it through the app's logger or rethrow it."
+    pattern: $E.printStackTrace()
+  - id: swallowed-error-py
+    languages: [python]
+    severity: ERROR
+    message: "The error is caught and ignored: the failure disappears and the caller continues on a wrong state. Catch only the error you expect, and handle it (log, retry, return an explicit result) or let it propagate. If ignoring it is really right (a best-effort side effect), say so in code: return or log at debug level with the reason."
+    pattern-either:
+      - pattern: |
+          try:
+            ...
+          except:
+            pass
+      - pattern: |
+          try:
+            ...
+          except $E:
+            pass
+      - pattern: |
+          try:
+            ...
+          except $E as $V:
+            pass
+  - id: swallowed-error-js
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "The error is caught and ignored: the failure disappears and the caller continues on a wrong state. Handle it (show it, log it, return an explicit result) or let it propagate. If ignoring it is really right (a best-effort side effect), say so in code: return or log at debug level with the reason."
+    pattern-either:
+      - pattern: try { ... } catch ($E) {}
+      - pattern: try { ... } catch {}
+      - pattern: $P.catch(() => {})
+      - pattern: $P.catch(($E) => {})
+  - id: swallowed-error-java
+    languages: [java]
+    severity: ERROR
+    message: "The exception is caught and ignored: the failure disappears and the caller continues on a wrong state. Handle it, log it, or let it propagate. If ignoring it is really right (a best-effort side effect), say so in code: return or log at debug level with the reason."
+    pattern: try { ... } catch ($T $E) {}
+  - id: broad-error-to-default-py
+    languages: [python]
+    severity: ERROR
+    message: "Every exception is turned into an empty result, so a bug looks like 'no data'. Catch the specific error that means 'absent', or let the others propagate."
+    pattern-either:
+      - pattern: |
+          try:
+            ...
+          except Exception:
+            return $X
+      - pattern: |
+          try:
+            ...
+          except Exception as $V:
+            return $X
+      - pattern: |
+          try:
+            ...
+          except:
+            return $X
+    metavariable-regex:
+      metavariable: $X
+      regex: '^(None|\[\]|\{\}|""|''''|0|False)$'
+  - id: broad-error-to-default-java
+    languages: [java]
+    severity: ERROR
+    message: "Every exception is turned into an empty result, so a bug looks like 'no data'. Catch the specific exception that means 'absent', or let the others propagate."
+    pattern-either:
+      - pattern: try { ... } catch (Exception $E) { return null; }
+      - pattern: try { ... } catch (Throwable $E) { return null; }
+  - id: type-check-escape-ts
+    languages: [regex]
+    severity: ERROR
+    message: "Switches the type checker off instead of fixing the type: the error it reported is still there. Fix the type; if a library's types are wrong, write a typed wrapper (an @ts-expect-error must say why)."
+    paths:
+      include: ["*.ts", "*.tsx", "*.mts", "*.cts", "*.vue", "*.svelte"]
+    pattern-either:
+      - pattern-regex: '@ts-expect-error\s*(\*/)?\s*$'
+      - pattern-regex: '\bas\s+any\b'
+  - id: type-check-escape-py
+    languages: [regex]
+    severity: ERROR
+    message: "A blanket '# type: ignore' hides every type error on the line. Fix it, or name the one code with its reason (e.g. '# type: ignore[import-untyped]  # no stubs')."
+    paths:
+      include: ["*.py"]
+    pattern-either:
+      - pattern-regex: '#\s*type:\s*ignore(?!\[)'
+  - id: lint-blanket-disable
+    languages: [regex]
+    severity: ERROR
+    message: "Disables every lint rule for the line (whole-file disables are refused by the policy). Fix the reported problem, or disable the one rule by name with the reason."
+    paths:
+      include: ["*.js", "*.jsx", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.mts", "*.cts", "*.vue", "*.svelte", "*.java"]
+    pattern-either:
+      - pattern-regex: 'eslint-disable-(next-)?line\s*(\*/|-->|$)'
+      - pattern-regex: '@SuppressWarnings\(\s*"all"\s*\)'

@@ -41,7 +41,7 @@ from .evidence import EvidenceError, EvidenceStore, Producer
 from .features import NormalizedFeature, classify, load_feature, path_rank, record_classification, store_feature
 from .identities import InputIdentity, ResultKind, digest
 from .lanes import ParallelLanes
-from . import knowledge, lessons, repomap
+from . import knowledge, lessons, repomap, stacks
 from .policy import (FILE_SCOPE_RULE, RISK_ORDER, VERIFIABLE_RULE, SCOPE_SELF_CHECK, effect_sites, evaluate_diff, is_test_file, is_ui_path,
                      max_risk, merge_signals, security_triggers)
 from .preview import PreviewServer
@@ -160,6 +160,8 @@ class Factory(ParallelLanes):
         mode = mode or self.cfg.factory.spec.default_mode
         if mode not in ("guided", "auto"):
             raise ValueError(f"unknown spec mode {mode!r} (guided | auto)")
+        if checks is None and (detected := stacks.checks_for(repo_path, self.cfg.factory_dir / "checks")) != stacks.DEFAULT:
+            checks = detected  # the repository's build files name its stack; fixed for the job like an operator's choice
         if checks is not None:
             load_checks(self._checks_file(checks))  # unknown or invalid manifest is refused at submit time
         revision = store_feature(self.store, feature)

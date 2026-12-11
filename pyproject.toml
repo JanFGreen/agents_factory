@@ -7,8 +7,10 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "lizard>=1.26.1",
     "pydantic>=2.9,<3",
     "pyyaml>=6,<7",
+    "ruff>=0.17.7",
 ]
 
 [project.scripts]
