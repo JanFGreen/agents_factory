@@ -1,0 +1,15 @@
+# Shared layer of the TypeScript/JavaScript manifests (`include: [common, js]`): the vendored anti-slop rules
+# (dmmulroy/anti-slop on a pinned Oxlint, tools/oxlint; the rule choice is in oxlint-slop.jsonc). Only lines the change
+# adds count, tests are not measured. The rules are TypeScript, so the repo's Node must run .ts (22.18 or newer).
+schema_version: 1
+checks:
+  - name: anti-slop
+    argv: ["{python}", "{factory}/factory/checks/changed.py", "--base", "{base_sha}",
+           "--ext", ".ts", "--ext", ".tsx", "--ext", ".mts", "--ext", ".cts", "--ext", ".js", "--ext", ".jsx", "--ext", ".mjs", "--ext", ".cjs",
+           "--exclude", "*.test.*", "--exclude", "*.spec.*", "--exclude", "*.e2e.*", "--exclude", "*.d.ts",
+           "--exclude", "tests/*", "--exclude", "*/tests/*", "--exclude", "test/*", "--exclude", "*/test/*",
+           "--exclude", "e2e/*", "--exclude", "*/e2e/*", "--exclude", "*/__mocks__/*", "--added-lines", "--",
+           "{factory}/tools/oxlint/node_modules/.bin/oxlint", "-c", "{factory}/factory/checks/oxlint-slop.jsonc", "--format", "unix"]
+    timeout_seconds: 300
+    required: true
+    stage: task

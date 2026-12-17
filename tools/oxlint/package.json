@@ -1,0 +1,11 @@
+{
+  "name": "agent-factory-oxlint-tool",
+  "private": true,
+  "description": "Pinned Oxlint and the vendored anti-slop rules for the trusted anti-slop check (see factory/checks/oxlint-slop.jsonc).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@oxlint/plugins": "1.78.0",
+    "oxlint": "1.78.0"
+  }
+}

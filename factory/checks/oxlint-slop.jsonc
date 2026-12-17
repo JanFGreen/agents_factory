@@ -1,0 +1,32 @@
+// The factory's TypeScript/JavaScript anti-slop rules for the trusted `anti-slop` check (vendored dmmulroy/anti-slop, tools/oxlint).
+// Tests are not measured (fixture casts are routine there; the check's --exclude). Passed with -c, so the repository's own oxlint config is not read; only lines a change adds count (changed.py --added-lines).
+// Chosen on LearnEnglish's 3325 findings over src/: rules that flag low-evidence code (chained or uncommented type
+// assertions, widen-then-assert, unknown type aliases, `object` parameters, Reflect.get/apply, quadratic accumulator copies).
+// Off: require-readable-spacing and no-shape-in-symbol-names (style), no-module-mocking (test strategy), and rules that hit
+// correct boundary code: no-unknown-parameters / no-runtime-typeof / no-unsafe-dictionary-type / no-unknown-returns (parsing
+// untrusted JSON), no-known-value-widening, no-conditional-empty-object-spread (exactOptionalPropertyTypes idiom), no-array-filter-map.
+{
+  "jsPlugins": [
+    "../../tools/oxlint/anti-slop/index.ts"
+  ],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "rules": {
+    "oxc/no-accumulating-spread": "error",
+    "anti-slop/no-reduce-accumulator-copy": "error",
+    "anti-slop/no-chained-type-assertions": "error",
+    "anti-slop/no-widen-then-assert": "error",
+    "anti-slop/no-unknown-type-aliases": "error",
+    "anti-slop/no-object-parameters": "error",
+    "anti-slop/no-reflect-get": "error",
+    "anti-slop/no-reflect-apply": "error",
+    "anti-slop/require-safety-comment-for-type-assertion": "error"
+  }
+}

@@ -65,9 +65,12 @@ and judge only what the change did relative to the job base, so legacy code neve
 | `sast` | semgrep security rules (`semgrep/security.yml`). |
 | `hygiene` | `semgrep/hygiene.yml`: debug leftovers, `TODO`, localhost URLs, third-party loads, and anti-slop patterns: swallowed errors (Python, JS/TS, Java), every exception turned into an empty result, `as any`, a bare `@ts-expect-error`/`# type: ignore`/`eslint-disable-next-line`, `@SuppressWarnings("all")`, `printStackTrace()`. |
 
+| `anti-slop` (layer `js.yaml`, TS/JS manifests only) | vendored [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop) Oxlint rules (`tools/oxlint`, choice and reasons in `checks/oxlint-slop.jsonc`): a type assertion without a `// SAFETY:` comment, chained assertions, widen-then-assert, `unknown` aliases, `object` parameters, `Reflect.get/apply`, quadratic accumulator copies. Lines the change adds, tests not measured; needs `cd tools/oxlint && npm ci` and the repo's Node 22.18+. |
+
 `nosemgrep` in an added line is a policy violation like `@ts-ignore`. Language manifests: `default` (Python:
-pytest, `ruff` with the factory's own rules — `--isolated`, so a repo's config cannot switch them off — on
-the files the change touches: `UP` catches Python-2 habits such as `%` formatting), `typescript` (vitest,
+pytest, `ruff` with the factory's `checks/ruff-slop.toml` — SlopCodeBench's curated slop codes plus F, B, UP, SIM;
+no repo config is read — counted on the lines the change adds: `UP` catches Python-2 habits such as `%`
+formatting, `BLE` blind excepts, `ERA` commented-out code), `typescript` (vitest,
 `tsc` if `tsconfig.json`, eslint, jscpd if `.jscpd.json`, licences), `vite`, `node`, and the **experimental**
 `java` (Maven, read-only chained repo `m2repo`) and `java-gradle` (Gradle, `GRADLE_RO_DEP_CACHE`), both not yet
 run on a real job; their headers say how the operator fills the offline dependency cache.

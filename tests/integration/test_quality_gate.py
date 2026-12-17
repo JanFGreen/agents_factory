@@ -173,3 +173,44 @@ def test_with_manual_merge_the_policy_says_which_candidates_to_read(make_env, ra
     assert len(env.events(job, "merge.review_advised")) == 1
     env.factory.run(job)  # the same candidate is not measured twice
     assert len(env.events(job, "merge.review_advised")) == 1
+
+
+OXLINT = ROOT / "tools" / "oxlint" / "node_modules" / ".bin" / "oxlint"
+
+
+def _node_running_ts() -> str | None:
+    """A Node that runs .ts plugins (22.18+): the one on PATH, else an nvm install; None = NOT_RUN."""
+    import os
+    import shutil
+
+    candidates = [shutil.which("node")] + sorted(str(p / "bin" / "node") for p in (Path.home() / ".nvm/versions/node").glob("v*"))
+    for node in filter(None, candidates):
+        out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v")
+        major, minor = (int(x) for x in out.split(".")[:2]) if out else (0, 0)
+        if (major, minor) >= (22, 18):
+            return f"{Path(node).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+    return None
+
+
+@pytest.mark.skipif(not OXLINT.exists(), reason="NOT_RUN: oxlint not installed (cd tools/oxlint && npm ci)")
+def test_anti_slop_refuses_unjustified_type_assertions_on_added_lines_only(gate):
+    path = _node_running_ts()
+    if path is None:
+        pytest.skip("NOT_RUN: no Node 22.18+ to run the TypeScript rules")
+    runner, wt = gate
+    check = _check("typescript", "anti-slop")
+    (wt / "src").mkdir()
+    (wt / "src" / "legacy.ts").write_text("export const a = (x: number[]) => x[0] as number;\n")
+    base = _commit(wt, "base")
+    with open(wt / "src" / "legacy.ts", "a") as fh:
+        fh.write("// SAFETY: the list is never empty (checked by the caller)\nexport const b = (x: number[]) => x[0] as number;\n")
+    (wt / "src" / "cast.test.ts").write_text("const v = {} as unknown as string;\n")  # tests are not measured
+    _commit(wt, "justified")
+    run = lambda: runner.run_check(check, wt, job_id=JOB, head_sha=None, tree_sha=None, base_sha=base, extra_env={"PATH": path})  # noqa: E731
+    ok = run()
+    assert ok.verdict == "PASS", ok.excerpt
+    (wt / "src" / "new.ts").write_text("export const c = (v: string) => v as unknown as number;\n")
+    bad = run()
+    assert bad.verdict == "FAIL_CODE", bad.excerpt
+    assert "src/new.ts:1" in bad.excerpt and "SAFETY" in bad.excerpt and "assertion chain" in bad.excerpt
+    assert "legacy.ts" not in bad.excerpt.split("findings on added lines")[0] and "cast.test.ts" not in bad.excerpt

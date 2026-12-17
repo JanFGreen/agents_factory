@@ -60,15 +60,15 @@ def test_include_names_are_manifest_names_not_paths(tmp_path):
         load_checks(_write(tmp_path, "py", {"schema_version": 1, "include": ["../evil"], "checks": [UNIT]}))
 
 
-@pytest.mark.parametrize("name,native", [
-    ("default", ["unit", "lint"]),
-    ("typescript", ["unit", "typecheck", "lint", "duplicates", "licenses"]),
-    ("java", ["unit", "lint"]),
-    ("java-gradle", ["unit", "lint"]),
+@pytest.mark.parametrize("name,native,js", [
+    ("default", ["unit", "lint"], []),
+    ("typescript", ["unit", "typecheck", "lint", "duplicates", "licenses"], ["anti-slop"]),
+    ("java", ["unit", "lint"], []),
+    ("java-gradle", ["unit", "lint"], []),
 ])
-def test_every_language_manifest_gets_the_shared_layer(name, native):
+def test_every_language_manifest_gets_the_shared_layer(name, native, js):
     m = load_checks(CHECKS / f"{name}.yaml")
-    assert [c.name for c in m.checks] == [*native, "erosion", "change-size", "sast", "hygiene"]
+    assert [c.name for c in m.checks] == [*native, "erosion", "change-size", "sast", "hygiene", *js]
     assert all(c.required and c.stage == "task" for c in m.checks)
 
 

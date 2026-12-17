@@ -2,7 +2,7 @@
 # Dependencies are installed by the operator in the repo checkout (`npm ci`) and linked
 # into each worktree (tools must not write into it, hence vitest's runner config loader); checks never reach the network, so a new dependency needs the operator.
 schema_version: 1
-include: [common]          # shared layer: erosion, change-size, sast, hygiene (anti-slop)
+include: [common, js]      # shared layers: erosion, change-size, sast, hygiene; anti-slop (oxlint)
 link_from_checkout: ["node_modules"]
 preview:                                 # build of the web-build check, served for UI review in a browser
   static_dir: dist

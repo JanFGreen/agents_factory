@@ -131,6 +131,10 @@ Envelope per contract, `kind: "implement"`. Payload:
   over a limit may not get worse); a task changes at most 1000 source lines (`change-size`);
   no swallowed error, no exception turned into an empty result, no `as any`, no bare
   `@ts-expect-error`, `# type: ignore` or `eslint-disable-next-line` without a rule (`hygiene`).
+  In TypeScript every `as` type assertion (except `as const`) needs a `// SAFETY: <the checked
+  invariant>` comment right before it, and assertions are never chained (`as unknown as T`):
+  prefer narrowing or parsing (`anti-slop`). In Python, the factory's ruff rules apply to the
+  lines you add: no blind `except Exception`, no commented-out code, f-strings, no `typing.List`.
   Prefer changing and removing code to adding layers.
 - No speculative features from `hypothetical` future needs; only `required_now`.
 - Do not edit code while reviewers evaluate the same snapshot.

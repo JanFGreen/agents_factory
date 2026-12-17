@@ -140,6 +140,11 @@ def cmd_doctor(args) -> int:
     report["sast"] = {"tool": "semgrep", "binary": str(semgrep_bin), "present": semgrep_bin.exists(),
                       **({} if semgrep_bin.exists() else {"effect": "repos whose checks manifest has `sast` stop in BLOCKED_ENV",
                                                           "fix": "uv sync --project tools/semgrep"})}
+    oxlint_bin = (cfg.factory_dir.parent / "tools/oxlint/node_modules/.bin/oxlint").absolute()
+    report["anti_slop"] = {"tool": "oxlint + vendored anti-slop rules", "binary": str(oxlint_bin), "present": oxlint_bin.exists(),
+                           "needs": "the repo's Node 22.18+ (the rules are TypeScript)",
+                           **({} if oxlint_bin.exists() else {"effect": "TypeScript repos fail the `anti-slop` check",
+                                                              "fix": "cd tools/oxlint && npm ci"})}
     openspec_bin = Path("tools/openspec/node_modules/.bin/openspec")
     report["openspec"] = {"binary": str(openspec_bin), "present": openspec_bin.exists()}
     skills = sorted(p.name for p in (_factory_dir(args) / "skills").iterdir() if p.is_dir() and not p.name.startswith("_"))

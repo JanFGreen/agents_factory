@@ -8,6 +8,7 @@ __pycache__/
 # Pinned OpenSpec CLI install (package.json + package-lock.json are committed)
 tools/openspec/node_modules/
 tools/playwright-cli/node_modules/
+tools/oxlint/node_modules/
 tools/codex/node_modules/
 tools/opencode/node_modules/
 tools/semgrep/.venv/

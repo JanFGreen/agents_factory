@@ -1,6 +1,6 @@
 """Run a linter on the files a change added or modified (trusted-check helper).
 
-Usage: changed.py --base <sha> --ext .py [--ext .pyi] [--added-lines] -- <command> [args...]
+Usage: changed.py --base <sha> --ext .py [--ext .pyi] [--exclude GLOB ...] [--added-lines] -- <command> [args...]
 
 The command gets the changed files with those extensions appended (added, modified, renamed and untracked; deleted
 files never), so a repository's legacy code does not block a task. With --added-lines the command's findings
@@ -11,6 +11,7 @@ its own lines, not for the whole file. No such file: nothing to lint, exit 0.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import re
 import subprocess
 import sys
@@ -23,9 +24,9 @@ def _git(*args: str) -> list[str]:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.splitlines()
 
 
-def changed(base: str, exts: tuple[str, ...]) -> list[str]:
+def changed(base: str, exts: tuple[str, ...], exclude: tuple[str, ...] = ()) -> list[str]:
     files = _git("diff", "--name-only", "--diff-filter=AMR", base) + _git("ls-files", "--others", "--exclude-standard")
-    return sorted({f for f in files if f.endswith(exts)})
+    return sorted({f for f in files if f.endswith(exts) and not any(fnmatch.fnmatch(f, g) for g in exclude)})
 
 
 def added_lines(base: str, files: list[str]) -> dict[str, set[int] | None]:
@@ -75,11 +76,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--base", required=True)
     p.add_argument("--ext", action="append", required=True)
+    p.add_argument("--exclude", action="append", default=[], help="glob of changed files not to lint (e.g. tests)")
     p.add_argument("--added-lines", action="store_true")
     args = p.parse_args(argv[:split])
     command = argv[split + 1:]
     try:
-        files = changed(args.base, tuple(args.ext))
+        files = changed(args.base, tuple(args.ext), tuple(args.exclude))
         added = added_lines(args.base, files) if args.added_lines else {}
     except subprocess.CalledProcessError as exc:
         print(f"cannot compare with the job base {args.base}: {exc.stderr.strip()}", file=sys.stderr)
