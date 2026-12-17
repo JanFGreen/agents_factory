@@ -1,0 +1,32 @@
+# The factory's Python rule set for the trusted `lint` check (default.yaml). Passed with --config, so ruff reads no
+# configuration from the repository: a task cannot switch rules off.
+#
+# The selection follows SlopCodeBench's curated ruff codes (github.com/SprocketLab/slop-code-bench, MIT,
+# src/slop_code/metrics/languages/python/constants.py): every family it weighs 3-5 on its slop scale, plus F, B,
+# E7/E9, UP (Python-2 habits agents bring back: `%` formatting, `typing.List`) and SIM.
+# Complexity (C90) is the erosion check's job; naming (N) is style, not slop.
+target-version = "py39"
+
+[lint]
+select = [
+  "E4", "E7", "E9", "F", "B", "UP", "SIM",
+  "BLE",   # blind `except Exception`
+  "T10",   # debugger left behind
+  "RSE", "TRY",  # raise/try practices
+  "PGH",   # blanket type: ignore / noqa
+  "ERA",   # commented-out code
+  "PLE", "PLW", "DTZ", "PERF", "ASYNC", "S",
+  "A001", "A002", "A004", "A005",  # shadowed builtins
+]
+ignore = [
+  "B008",                          # FastAPI `Depends()` defaults are the framework's idiom
+  "SIM108",                        # ternary instead of if/else: taste
+  "S101", "S311", "S603", "S607",  # assert, random, subprocess: legitimate uses dominate
+  "TRY003", "TRY300", "PERF203",   # long exception messages, return in try, try in loop: noise
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S"]
+"**/test_*.py" = ["S"]
+"**/*_test.py" = ["S"]
+"**/conftest.py" = ["S"]

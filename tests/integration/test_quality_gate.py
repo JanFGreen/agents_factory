@@ -105,6 +105,13 @@ def test_python_lint_checks_only_touched_files_with_the_factory_rules(gate):
     bad = _run(runner, wt, check, base)  # an untracked new file is linted as well
     assert bad.verdict == "FAIL_CODE", bad.excerpt
     assert "UP031" in bad.excerpt and "UP006" in bad.excerpt and "legacy.py" not in bad.excerpt
+    (wt / "slop.py").unlink()
+    with open(wt / "legacy.py", "a") as fh:  # a touched legacy file answers only for the lines the change adds
+        fh.write("try:\n    run()\nexcept Exception:\n    pass\n")
+    touched = _run(runner, wt, check, base)
+    assert touched.verdict == "FAIL_CODE", touched.excerpt
+    assert "legacy.py:5:8: BLE001" in touched.excerpt and "UP031" not in touched.excerpt and "F401" not in touched.excerpt
+    assert "on unchanged lines not counted" in touched.excerpt
 
 
 @pytest.mark.skipif(not SEMGREP.exists(), reason="NOT_RUN: pinned semgrep not installed (uv sync --project tools/semgrep)")

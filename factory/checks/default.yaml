@@ -12,14 +12,11 @@ checks:
     required: true
     network: localhost
     stage: task
-  # Idiomatic Python on the files the change touches (ruff, the factory's own rule set: --isolated ignores the repo's
-  # config, so a task cannot switch rules off). UP catches Python-2 habits agents bring back (`%` formatting instead of
-  # f-strings, `typing.List`), B likely bugs, SIM needless constructs, F undefined/unused names, E7/E9 syntax and
-  # bare `except`. B008 is off: FastAPI's `Depends()` defaults are the framework's idiom.
+  # Idiomatic Python on the lines the change adds: ruff with the factory's rule set (checks/ruff-slop.toml,
+  # SlopCodeBench's curated slop codes); --config means no repository config is read.
   - name: lint
-    argv: ["{python}", "{factory}/factory/checks/changed.py", "--base", "{base_sha}", "--ext", ".py", "--ext", ".pyi", "--",
-           "{python}", "-m", "ruff", "check", "--isolated", "--no-cache", "--target-version", "py39",
-           "--select", "E4,E7,E9,F,B,UP,SIM", "--ignore", "B008,SIM108", "--output-format", "concise"]
+    argv: ["{python}", "{factory}/factory/checks/changed.py", "--base", "{base_sha}", "--ext", ".py", "--ext", ".pyi", "--added-lines", "--",
+           "{python}", "-m", "ruff", "check", "--no-cache", "--config", "{factory}/factory/checks/ruff-slop.toml", "--output-format", "concise"]
     timeout_seconds: 300
     required: true
     stage: task
