@@ -13,15 +13,19 @@ checks:
     timeout_seconds: 120
     required: true
     stage: task
-  - name: sast                          # semgrep with the factory's local rules (offline); only code added relative to the job base
-    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/security.yml",
-           "--baseline-commit", "{base_sha}", "--error", "--metrics=off", "--disable-version-check", "--quiet", "."]
+  # sast and hygiene: semgrep (offline) on the changed files, findings on the lines the change added. Not semgrep's
+  # --baseline-commit: it runs `git worktree add` into the repo's .git, which the sandbox refuses (semgrep_changed.py).
+  - name: sast                          # semgrep with the factory's local security rules
+    argv: ["{python}", "{factory}/factory/checks/semgrep_changed.py", "--base", "{base_sha}",
+           "--semgrep", "{factory}/tools/semgrep/.venv/bin/semgrep", "--config", "{factory}/factory/checks/semgrep/security.yml"]
+    env_error_codes: [3]
     timeout_seconds: 600
     required: true
     stage: task
-  - name: hygiene                       # production readiness, third-party loads and anti-slop patterns in added lines (semgrep, offline)
-    argv: ["{factory}/tools/semgrep/.venv/bin/semgrep", "scan", "--config", "{factory}/factory/checks/semgrep/hygiene.yml",
-           "--baseline-commit", "{base_sha}", "--error", "--emacs", "--metrics=off", "--disable-version-check", "--quiet", "."]  # one line per finding
+  - name: hygiene                       # production readiness, third-party loads and anti-slop patterns
+    argv: ["{python}", "{factory}/factory/checks/semgrep_changed.py", "--base", "{base_sha}",
+           "--semgrep", "{factory}/tools/semgrep/.venv/bin/semgrep", "--config", "{factory}/factory/checks/semgrep/hygiene.yml"]
+    env_error_codes: [3]
     timeout_seconds: 600
     required: true
     stage: task

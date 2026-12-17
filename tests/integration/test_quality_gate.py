@@ -10,7 +10,7 @@ import pytest
 
 from agent_factory.evidence import EvidenceStore
 from agent_factory.features import normalize
-from agent_factory.runner import TrustedRunner, load_checks
+from agent_factory.runner import CheckSpec, TrustedRunner, load_checks
 from agent_factory.sandbox import get_sandbox
 from agent_factory.state import Store
 
@@ -138,6 +138,34 @@ def test_hygiene_refuses_anti_slop_patterns_in_three_languages(gate):
                  "swallowed-error-java"):
         assert rule in bad.excerpt, rule
     assert "old.py" not in bad.excerpt and "ok.py" not in bad.excerpt
+
+
+@pytest.mark.skipif(not SEMGREP.exists(), reason="NOT_RUN: pinned semgrep not installed (uv sync --project tools/semgrep)")
+def test_semgrep_checks_report_findings_in_a_linked_worktree(tmp_path):
+    """A job runs in a linked worktree whose .git is shared and not writable in the sandbox. semgrep's own
+    --baseline-commit then failed with exit 2 and no output exactly when it found something (LearnEnglish replay)."""
+    data = tmp_path / "data"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=checkout, check=True)
+    (checkout / "src").mkdir()
+    (checkout / "src" / "speech.ts").write_text("export function say(t: string) {\n  try {\n    speak(t);\n  } finally {\n    done();\n  }\n}\n")
+    base = _commit(checkout, "base")
+    wt = data / "worktrees" / JOB
+    wt.parent.mkdir(parents=True)
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "job", str(wt), base], cwd=checkout, check=True)
+    (wt / "src" / "speech.ts").write_text("export function say(t: string) {\n  try {\n    speak(t);\n  } catch {\n  }\n}\n")
+    (wt / "src" / "db.ts").write_text("export const q = (id: string) => db.query(`SELECT * FROM t WHERE id = ${id}`);\n")
+    _commit(wt, "swallow")
+    runner = TrustedRunner(get_sandbox(), EvidenceStore(Store(data / "state.db"), data), data / "runs", factory_root=ROOT)
+    hygiene = _run(runner, wt, _check("common", "hygiene"), base)
+    assert hygiene.verdict == "FAIL_CODE", hygiene.excerpt
+    assert "src/speech.ts:2:3: swallowed-error-js:" in hygiene.excerpt  # the match starts on an unchanged line
+    sast = _run(runner, wt, _check("common", "sast"), base)
+    assert sast.verdict == "FAIL_CODE" and "src/db.ts:1:" in sast.excerpt, sast.excerpt
+    broken = _check("common", "hygiene").model_copy(update={"argv": [a.replace("hygiene.yml", "missing.yml") for a in _check("common", "hygiene").argv]})
+    failed = _run(runner, wt, broken, base)
+    assert failed.verdict == "ERROR_ENV" and "semgrep failed" in failed.excerpt, failed.excerpt
 
 
 def test_submit_uses_the_manifest_of_the_detected_stack(make_env):
@@ -276,3 +304,19 @@ def test_sast_has_java_rules(gate):
     bad = _run(runner, wt, check, base)
     assert bad.verdict == "FAIL_CODE"
     assert "Old.java" not in bad.excerpt
+
+
+def test_home_placeholder_is_the_checks_own_empty_home(gate):
+    """Java reads user.home from the OS account, not $HOME: the Java manifests pass {home} (MAVEN_OPTS, GRADLE_OPTS)."""
+    runner, wt = gate
+    (wt / "README").write_text("x")
+    base = _commit(wt, "base")
+    check = CheckSpec(name="home", argv=["{python}", "-c", "import os; print('HOME_IS=' + os.environ['JAVA_HOME_PROBE'])"],
+                      env={"JAVA_HOME_PROBE": "-Duser.home={home}"}, timeout_seconds=30, required=True, stage="task")
+    ev = _run(runner, wt, check, base)
+    assert ev.verdict == "PASS", ev.excerpt
+    shown = ev.excerpt.split("HOME_IS=-Duser.home=", 1)[1].split()[0]
+    assert shown.endswith("/home") and str(Path.home()) not in shown.replace(str(runner.work_root), "")
+    for manifest, var in (("java", "MAVEN_OPTS"), ("java-gradle", "GRADLE_OPTS")):
+        unit = _check(manifest, "unit")
+        assert unit.env[var] == "-Duser.home={home}"

@@ -1,5 +1,5 @@
 # Local semgrep rules for the trusted `sast` check: offline (no registry), only high-signal patterns.
-# Every rule is ERROR: a hit on a line the change adds fails the gate (`--baseline-commit` hides old code).
+# Every rule is ERROR: a hit on a line the change adds fails the gate (semgrep_changed.py hides old code).
 rules:
   # --- JavaScript / TypeScript ------------------------------------------------------
   - id: js-eval

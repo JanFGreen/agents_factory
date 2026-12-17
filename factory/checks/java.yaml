@@ -1,8 +1,11 @@
-# Trusted check manifest for Java repositories built with Maven (pom.xml). EXPERIMENTAL: not yet run on a real job.
-# Checks run offline in the sandbox with an empty HOME, so dependencies come from a read-only chained local repository
+# Trusted check manifest for Java repositories built with Maven (pom.xml). Verified in the sandbox on a sample project
+# (Maven 3.10, JDK 27); not yet run on a real job. Checks run offline with an empty HOME: Java reads user.home from the
+# OS account, not $HOME, so MAVEN_OPTS points it at the sandbox's HOME (else Maven writes to, and reads the operator's
+# settings.xml from, ~/.m2). Dependencies come from a read-only chained local repository
 # (Maven 3.9+ `maven.repo.local.tail`) that the operator fills in the repo checkout and that is linked into each worktree:
 #   mvn -Dmaven.repo.local=m2repo dependency:go-offline test checkstyle:check   # once, and after each new dependency
-# (`m2repo` must be gitignored). `mvn` and a JDK must be on the controller's PATH.
+# (`m2repo` must be gitignored without a trailing slash: the link is a file to git). `mvn` and a JDK must be on the
+# controller's PATH.
 schema_version: 1
 include: [common]          # shared layer: erosion, change-size, sast, hygiene (anti-slop)
 link_from_checkout: ["m2repo"]
@@ -10,6 +13,7 @@ checks:
   - name: unit                          # compiles main and test code (javac is the type check) and runs JUnit through surefire
     argv: ["{python}", "{factory}/factory/checks/junit.py", "--out", "{report}", "--glob", "target/surefire-reports/TEST-*.xml", "--",
            "mvn", "-o", "-B", "-q", "-Dmaven.repo.local.tail={worktree}/m2repo", "test"]
+    env: {MAVEN_OPTS: "-Duser.home={home}"}
     timeout_seconds: 1200
     report: junit
     min_tests: 1
@@ -19,6 +23,7 @@ checks:
   - name: lint                          # Checkstyle with the repo's protected checkstyle.xml (opt-in per repo)
     argv: ["mvn", "-o", "-B", "-q", "-Dmaven.repo.local.tail={worktree}/m2repo", "-Dcheckstyle.config.location=checkstyle.xml",
            "-Dcheckstyle.violationSeverity=warning", "checkstyle:check"]
+    env: {MAVEN_OPTS: "-Duser.home={home}"}
     when_exists: checkstyle.xml
     timeout_seconds: 600
     required: true

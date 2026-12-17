@@ -1,6 +1,6 @@
 # Local semgrep rules for the trusted `hygiene` check: production readiness and third-party loads
 # that a prompt alone does not guarantee (code-review/references/production-and-legal.md).
-# Every rule is ERROR and sees only lines the change adds (`--baseline-commit`).
+# Every rule is ERROR and sees only lines the change adds (semgrep_changed.py: a match touching an added line).
 rules:
   - id: debug-console
     languages: [javascript, typescript]

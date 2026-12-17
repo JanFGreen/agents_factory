@@ -1,17 +1,19 @@
-# Trusted check manifest for Java repositories built with Gradle (build.gradle[.kts]). EXPERIMENTAL: not yet run on a
-# real job. Checks run offline in the sandbox with an empty HOME (Gradle's user home starts empty there), so
+# Trusted check manifest for Java repositories built with Gradle (build.gradle[.kts]). Verified in the sandbox on a
+# sample project (Gradle 9.9, JDK 27); not yet run on a real job. Checks run offline with an empty HOME: Java reads
+# user.home from the OS account, not $HOME, so GRADLE_USER_HOME and GRADLE_OPTS point at the sandbox's HOME, and
+# no daemon outlives the check. So
 # dependencies come from a read-only dependency cache (GRADLE_RO_DEP_CACHE) that the operator fills in the repo
 # checkout and that is linked into each worktree:
 #   gradle test checkstyleMain && mkdir -p gradle-ro-cache && cp -R ~/.gradle/caches/modules-2 gradle-ro-cache/
-# (`gradle-ro-cache` must be gitignored). `gradle` (not the wrapper: it downloads) and a JDK must be on the controller's PATH.
+# (`gradle-ro-cache` must be gitignored without a trailing slash). `gradle` (not the wrapper: it downloads) and a JDK must be on the controller's PATH.
 schema_version: 1
 include: [common]          # shared layer: erosion, change-size, sast, hygiene (anti-slop)
 link_from_checkout: ["gradle-ro-cache"]
 checks:
   - name: unit                          # compiles main and test code (javac is the type check) and runs the JUnit tests
     argv: ["{python}", "{factory}/factory/checks/junit.py", "--out", "{report}", "--glob", "build/test-results/test/TEST-*.xml", "--",
-           "gradle", "--offline", "-q", "test"]
-    env: {GRADLE_RO_DEP_CACHE: "{worktree}/gradle-ro-cache"}
+           "gradle", "--offline", "--no-daemon", "-q", "test"]
+    env: {GRADLE_RO_DEP_CACHE: "{worktree}/gradle-ro-cache", GRADLE_USER_HOME: "{home}/.gradle", GRADLE_OPTS: "-Duser.home={home}"}
     timeout_seconds: 1200
     report: junit
     min_tests: 1
@@ -19,8 +21,8 @@ checks:
     network: localhost
     stage: task
   - name: lint                          # Checkstyle with the repo's protected config (opt-in: the Gradle convention path)
-    argv: ["gradle", "--offline", "-q", "checkstyleMain"]
-    env: {GRADLE_RO_DEP_CACHE: "{worktree}/gradle-ro-cache"}
+    argv: ["gradle", "--offline", "--no-daemon", "-q", "checkstyleMain"]
+    env: {GRADLE_RO_DEP_CACHE: "{worktree}/gradle-ro-cache", GRADLE_USER_HOME: "{home}/.gradle", GRADLE_OPTS: "-Duser.home={home}"}
     when_exists: config/checkstyle/checkstyle.xml
     timeout_seconds: 600
     required: true

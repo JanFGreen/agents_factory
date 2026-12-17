@@ -35,7 +35,8 @@ from .sandbox import Sandbox, SandboxPolicy, scrubbed_env
 MAX_LOG_BYTES = 2_000_000
 EXCERPT_BYTES = 4000
 # {factory}: the factory checkout (pinned tools, local rule files); {base_sha}: the job base, for checks of new code only.
-_PLACEHOLDERS = {"{python}", "{report}", "{worktree}", "{factory}", "{base_sha}"}
+# {home}: the check's own empty HOME (Java takes user.home from the OS account, not $HOME: pass it explicitly)
+_PLACEHOLDERS = {"{python}", "{report}", "{worktree}", "{factory}", "{base_sha}", "{home}"}
 CHECKS_NAME = re.compile(r"^[a-z0-9_-]{1,40}$")
 
 
@@ -65,6 +66,8 @@ class CheckSpec(BaseModel):
     # Run only in repositories that have this file (in the worktree or at the job base): an opt-in check such as e2e
     # tests. A file the job deleted still runs the check, so a builder cannot switch it off by removing its config.
     when_exists: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")  # dotfiles too (.jscpd.json)
+    # Exit codes by which the check's own tool says it failed (not the code): an environment error, never a rework.
+    env_error_codes: list[int] = []
 
     @field_validator("when_exists")
     @classmethod
@@ -342,7 +345,7 @@ class TrustedRunner:
             path.mkdir(parents=True, exist_ok=True)
         report = scratch / "report.xml"
         values = {"{python}": sys.executable, "{report}": str(report), "{worktree}": str(worktree),
-                  "{factory}": str(self.factory_root) if self.factory_root else None, "{base_sha}": base_sha}
+                  "{factory}": str(self.factory_root) if self.factory_root else None, "{base_sha}": base_sha, "{home}": str(home)}
         if check.when_exists and not self._exists(worktree, check.when_exists, base_sha):
             return self._not_configured(check, worktree, head_sha, tree_sha)
         filled: list[str] = []
@@ -550,6 +553,8 @@ class TrustedRunner:
             return GateVerdict.CANCELLED if sig in (signal.SIGTERM, signal.SIGINT) else GateVerdict.UNKNOWN, f"killed by signal {sig}"
         if exit_code == 127 or b"command not found" in stderr or b"No module named" in stderr:
             return GateVerdict.ERROR_ENV, "required tool or module missing"
+        if exit_code in check.env_error_codes:
+            return GateVerdict.ERROR_ENV, f"the check's tool failed (exit {exit_code}); see its log"
         if check.report == "junit":
             if counts is None:
                 return GateVerdict.ERROR_ENV, "test report missing; cannot prove tests ran"
