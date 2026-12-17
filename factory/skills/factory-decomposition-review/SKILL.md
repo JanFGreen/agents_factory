@@ -11,7 +11,7 @@ Follow ../_shared/contract.md
 
 Verify that the plan from `factory-plan` turns the evaluated spec into executable
 tasks without losing the goal. You review the whole DAG and every leaf against the
-eight points of `references/checklist.md`. A current PASS (together with a current
+nine points of `references/checklist.md`. A current PASS (together with a current
 spec-evaluation PASS) lets the controller mark `TASK_GRAPH_READY`; there is no human
 plan approval. Splitting work must never hide a scope reduction. For trivial
 features this review is not run; the controller records

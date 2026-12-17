@@ -1,6 +1,6 @@
 # Decomposition review checklist
 
-Blueprint §7.6 and `workflow.yaml: decomposition`. All eight points are mandatory.
+Blueprint §7.6 and `workflow.yaml: decomposition`. All nine points are mandatory.
 
 1. **Coverage both ways.** Every requirement has ≥1 task and a verification;
    every task derives from a requirement or a necessary dependency (stated).
@@ -23,6 +23,12 @@ Blueprint §7.6 and `workflow.yaml: decomposition`. All eight points are mandato
    `hypothetical` is a note/ADR, never a task.
 8. **Feature-level acceptance.** Separate E2E scenarios, a task-interaction test and a
    parent acceptance task responsible for the full intent. Green leaves do not make the parent DONE.
+9. **Expected pain.** Every decision that is costly to reverse is in `hard_to_change`: schema and migrations,
+   persisted formats, published API or event contracts, auth model, new dependencies, external integrations
+   (`controller_hard_to_change` lists the ones a file path proves; you judge the rest from the tasks). Each item
+   says what a later change costs, the choice and at least one real alternative; a one-way decision with no
+   alternative considered, or one hidden in an easy task, is a blocking finding. An item that is cheap to change
+   (copy, layout, an internal helper) is noise for the human who reads the list: a non-blocking finding.
 
 ## Limits
 

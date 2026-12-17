@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from .pain import kind_of as pain_kind
 from .policy import is_test_file
 from .schemas import TaskSpec
 
@@ -65,6 +66,10 @@ def structural_floor(task: TaskSpec) -> tuple[str, list[str]]:
     elif len(production) > 3:
         level = raise_to(level, "medium")
         reasons.append(f"{len(production)} production paths")
+    hard_to_change = sorted({kind for p in production if (kind := pain_kind(p))})
+    if hard_to_change:
+        level = raise_to(level, "medium")
+        reasons.append(f"hard to change later: {', '.join(k.replace('_', ' ') for k in hard_to_change)}")
     if task.risk != "low":
         level = raise_to(level, "medium")
         reasons.append(f"risk {task.risk}")

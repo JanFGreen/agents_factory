@@ -89,8 +89,8 @@ def _tasks(store: Store, job_id: str, ctx: dict) -> list[dict[str, Any]]:
         out.append({
             "task_id": r["task_id"], "state": r["state"], "attempts": r["attempts"],
             "depends_on": spec.get("depends_on", []), "file_scope": spec.get("file_scope", []),
-            # plans name no task titles: the files a task changes say what it is about
-            "label": ", ".join(Path(f).stem for f in spec.get("file_scope", [])[:3])
+            # older plans have no titles: the files a task changes say what it is about
+            "label": spec.get("title") or ", ".join(Path(f).stem for f in spec.get("file_scope", [])[:3])
             + (f" +{len(spec['file_scope']) - 3}" if len(spec.get("file_scope", [])) > 3 else "")
             or str(spec.get("acceptance", ""))[:60],
             "acceptance": spec.get("acceptance", ""), "requirement_ids": spec.get("requirement_ids", []),
@@ -234,7 +234,8 @@ def job(store: Store, job_id: str, *, next_step: str, criteria_digest: str | Non
         "waiting": waiting, "terminal": row["state"] in TERMINAL,
         "human": asked,
         "budget": budget, "next_step": next_step, "criteria_digest": criteria_digest,
-        "plan_estimate": {k: estimate.get(k) for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis")} if estimate else None,
+        "plan_estimate": {k: estimate.get(k) for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis", "hard_to_change")}
+        if estimate else None,
         "plan_approved": bool(ctx.get("plan_approval")),
         "decisions": [{k: d.get(k) for k in ("id", "question", "why", "options", "proposed", "answer", "source", "critical")}
                       for d in ctx.get("decisions", [])],

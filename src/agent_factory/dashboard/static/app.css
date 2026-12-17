@@ -129,3 +129,5 @@ label.inline { display: inline-flex; gap: 6px; align-items: center; margin-top: 
 label.inline input { width: 90px; }
 .block { display: block; }
 textarea:disabled { opacity: .5; }
+.hard-to-change { border-left: 3px solid var(--warn); padding: 4px 0 4px 12px; margin-bottom: 10px; }
+.hard-to-change h3 { font-size: 14px; margin: 0 0 6px; } .hard-to-change ul { margin: 0; padding-left: 18px; } .hard-to-change li { margin-bottom: 6px; }

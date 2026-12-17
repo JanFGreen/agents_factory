@@ -287,7 +287,7 @@ def _status_row(store: Store, job_id: str) -> dict:
         "tasks": [{**dict(r), "difficulty": ((ctx.get("task_difficulty") or {}).get("tasks", {}).get(r["task_id"]) or {}).get("difficulty")}
                   for r in store.all("SELECT task_id, state, attempts FROM tasks WHERE job_id = ? ORDER BY order_idx", (job_id,))],
         "last_checkpoint": ctx.get("last_checkpoint"),
-        "plan_estimate": {k: ctx["plan_estimate"][k] for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis")}
+        "plan_estimate": {k: ctx["plan_estimate"].get(k) for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis", "hard_to_change")}
         if ctx.get("plan_estimate") else None,
         "plan_approved": bool(ctx.get("plan_approval")),
         "spec_mode": ctx.get("spec_mode"),
@@ -627,6 +627,19 @@ def cmd_task(args) -> int:
 def cmd_plan(args) -> int:
     cfg, store = _load(args)
     factory = _make_factory(cfg, store)
+    if args.plan_cmd == "show":
+        try:
+            text = factory.plan_review(args.id)
+        except TransitionRefused as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_REFUSED
+        if args.out:
+            Path(args.out).write_text(text)
+        if getattr(args, "json", False):
+            _out(args, {"job_id": args.id, "markdown": text, **({"written": args.out} if args.out else {})})
+        else:
+            print(text if not args.out else f"written: {args.out}")
+        return EXIT_OK
     try:
         result = factory.approve_plan(args.id, args.budget, os.environ.get("USER", "operator"), args.reason)
     except TransitionRefused as exc:
@@ -868,6 +881,9 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("id")
     pa.add_argument("--budget", type=float, help="job budget limit in USD (default: the suggested limit)")
     pa.add_argument("--reason", default="estimate accepted")
+    ps = psub.add_parser("show", help="the plan to read before approving it: hard-to-change decisions, task graph, tasks (Markdown)")
+    ps.add_argument("id")
+    ps.add_argument("--out", help="write the Markdown to this file (it has a Mermaid graph: open it in GitHub, Obsidian or VS Code)")
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser("task")
     tsub = s.add_subparsers(dest="task_cmd", required=True)

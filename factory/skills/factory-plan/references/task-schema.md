@@ -7,6 +7,7 @@ Source: blueprint §7.6, §7.0 `decomposition`.
 | Field | Type | Rule |
 |---|---|---|
 | `task_id` | `TASK-NN` | stable across rounds; never renumber |
+| `title` | text, <= 80 chars | what the task delivers, for the human reading the plan ("Card schema migration") |
 | `requirement_ids` | REQ ids | >= 1, or empty only for a necessary dependency named in `acceptance` |
 | `depends_on` | task ids | must exist; graph acyclic |
 | `inputs` / `outputs` | contract or artifact names | an input must be an output of a dependency or an existing repo artifact |
@@ -27,7 +28,8 @@ Source: blueprint §7.6, §7.0 `decomposition`.
 3. Vertical integration early; no big unconnected layers.
 4. Fewest tasks within `target_task_minutes`; each task owns its tests. Feature-level end-to-end
    acceptance is the controller's FEATURE_ACCEPTANCE stage, not a planned task.
-5. Migrations include rollback; seed/test data and error paths are planned.
+5. Migrations include rollback; seed/test data and error paths are planned. A task that changes a migration,
+   schema or contract file is named in the plan's `hard_to_change` (the controller refuses the plan otherwise).
 6. `max_depth` 3, `max_leaf_tasks_per_feature` 20. Exceeding => staging proposal, analysis ends; scope is never silently reduced.
 
 ## Future needs statuses

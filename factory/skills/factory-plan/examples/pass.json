@@ -11,70 +11,158 @@
     "Shared contract TASK-01 precedes consumers TASK-02 and TASK-03",
     "Parallel tasks TASK-02/TASK-03 have disjoint file_scope",
     "Final feature acceptance task present",
-    "Depth 1 <= 3, leaves 4 <= 20"
+    "Depth 1 <= 3, leaves 4 <= 20",
+    "The response contract of TASK-01 is named in hard_to_change with the options considered"
   ],
   "limitations": [],
   "payload": {
     "tasks": [
       {
         "task_id": "TASK-01",
-        "requirement_ids": ["REQ-1", "REQ-2"],
+        "title": "History API contract",
+        "requirement_ids": [
+          "REQ-1",
+          "REQ-2"
+        ],
         "depends_on": [],
-        "inputs": ["openspec/changes/add-operation-history/specs/operation-history/spec.md"],
-        "outputs": ["history-api-contract-v1"],
-        "file_scope": ["src/history/contract.py", "tests/history/test_contract.py"],
+        "inputs": [
+          "openspec/changes/add-operation-history/specs/operation-history/spec.md"
+        ],
+        "outputs": [
+          "history-api-contract-v1"
+        ],
+        "file_scope": [
+          "src/history/contract.py",
+          "tests/history/test_contract.py"
+        ],
         "risk": "low",
         "estimated_minutes": 25,
         "acceptance": "Contract defines filter params, page cursor and response shape; sample payloads validate",
-        "verification": ["history-contract-test"],
+        "verification": [
+          "history-contract-test"
+        ],
         "parallel_safe_with": [],
-        "future_constraints": ["Keep response fields stable for possible export (hypothetical, note only)"]
+        "future_constraints": [
+          "Keep response fields stable for possible export (hypothetical, note only)"
+        ]
       },
       {
         "task_id": "TASK-02",
-        "requirement_ids": ["REQ-2", "REQ-3"],
-        "depends_on": ["TASK-01"],
-        "inputs": ["history-api-contract-v1"],
-        "outputs": ["filtered-history-endpoint"],
-        "file_scope": ["src/history/api.py", "src/history/repository.py", "tests/history/test_api.py"],
+        "title": "Filtered history endpoint",
+        "requirement_ids": [
+          "REQ-2",
+          "REQ-3"
+        ],
+        "depends_on": [
+          "TASK-01"
+        ],
+        "inputs": [
+          "history-api-contract-v1"
+        ],
+        "outputs": [
+          "filtered-history-endpoint"
+        ],
+        "file_scope": [
+          "src/history/api.py",
+          "src/history/repository.py",
+          "tests/history/test_api.py"
+        ],
         "risk": "medium",
         "estimated_minutes": 45,
         "acceptance": "GET /api/history returns only the authenticated user's operations, filtered and paginated",
-        "verification": ["history-api-contract-test", "tenant-isolation-test"],
-        "parallel_safe_with": ["TASK-03"],
-        "future_constraints": ["Do not couple the filter to the UI component"]
+        "verification": [
+          "history-api-contract-test",
+          "tenant-isolation-test"
+        ],
+        "parallel_safe_with": [
+          "TASK-03"
+        ],
+        "future_constraints": [
+          "Do not couple the filter to the UI component"
+        ]
       },
       {
         "task_id": "TASK-03",
-        "requirement_ids": ["REQ-1", "REQ-2"],
-        "depends_on": ["TASK-01"],
-        "inputs": ["history-api-contract-v1"],
-        "outputs": ["history-list-view"],
-        "file_scope": ["web/src/history/HistoryList.tsx", "web/src/history/HistoryList.test.tsx"],
+        "title": "History list screen",
+        "requirement_ids": [
+          "REQ-1",
+          "REQ-2"
+        ],
+        "depends_on": [
+          "TASK-01"
+        ],
+        "inputs": [
+          "history-api-contract-v1"
+        ],
+        "outputs": [
+          "history-list-view"
+        ],
+        "file_scope": [
+          "web/src/history/HistoryList.tsx",
+          "web/src/history/HistoryList.test.tsx"
+        ],
         "risk": "low",
         "estimated_minutes": 45,
         "acceptance": "List renders loading/empty/error states and keeps filter and page in the URL after reload",
-        "verification": ["history-list-component-test"],
-        "parallel_safe_with": ["TASK-02"],
+        "verification": [
+          "history-list-component-test"
+        ],
+        "parallel_safe_with": [
+          "TASK-02"
+        ],
         "future_constraints": []
       },
       {
         "task_id": "TASK-04",
-        "requirement_ids": ["REQ-1", "REQ-2", "REQ-3"],
-        "depends_on": ["TASK-02", "TASK-03"],
-        "inputs": ["filtered-history-endpoint", "history-list-view"],
-        "outputs": ["feature-acceptance-evidence"],
-        "file_scope": ["tests/e2e/test_operation_history.py"],
+        "title": "Feature acceptance",
+        "requirement_ids": [
+          "REQ-1",
+          "REQ-2",
+          "REQ-3"
+        ],
+        "depends_on": [
+          "TASK-02",
+          "TASK-03"
+        ],
+        "inputs": [
+          "filtered-history-endpoint",
+          "history-list-view"
+        ],
+        "outputs": [
+          "feature-acceptance-evidence"
+        ],
+        "file_scope": [
+          "tests/e2e/test_operation_history.py"
+        ],
         "risk": "medium",
         "estimated_minutes": 40,
         "acceptance": "User A sees only own operations; filter plus pagination survive reload; user B data never returned",
-        "verification": ["e2e-operation-history"],
+        "verification": [
+          "e2e-operation-history"
+        ],
         "parallel_safe_with": [],
         "future_constraints": []
       }
     ],
     "future_needs": [
-      {"description": "Export of operation history", "status": "hypothetical"}
+      {
+        "description": "Export of operation history",
+        "status": "hypothetical"
+      }
+    ],
+    "hard_to_change": [
+      {
+        "what": "history API response shape",
+        "kind": "public_contract",
+        "task_ids": [
+          "TASK-01"
+        ],
+        "why": "other clients read the response; a renamed field breaks them",
+        "chosen": "cursor pagination, fields named after the domain model",
+        "alternatives": [
+          "offset pagination: pages shift while new operations arrive"
+        ]
+      }
     ]
   }
 }

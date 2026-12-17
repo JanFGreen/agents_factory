@@ -69,6 +69,11 @@ and judge only what the change did relative to the job base, so legacy code neve
 
 | `duplicates` (Python and Java manifests; TS repos keep their own jscpd with a baseline) | `checks/duplicates.py` with the factory's pinned jscpd (`tools/jscpd`, `npm ci` there): a clone that touches a line the change added, also with renamed variables (`--ignore-identifiers`); legacy clones, tests and vendored code are not counted. |
 
+`sast` and `hygiene` run semgrep through `checks/semgrep_changed.py`: only the changed files, and a finding counts when
+any line of its match was added by the change. Not semgrep's `--baseline-commit`: on a finding it runs
+`git worktree add` into the repo's shared `.git`, which the sandbox refuses in a job's linked worktree, so it failed
+with exit 2 and no output exactly when it had found something (found by a replay over LearnEnglish, 2026-12). A
+check's `env_error_codes` mark exits by which its tool says it failed: an environment error, never a rework.
 `sast` rules cover JS/TS, Python and Java (SQL and command injection, deserialization, weak crypto, TLS checks off,
 XXE, predictable random for secrets, Spring CSRF off, all actuator endpoints exposed).
 
@@ -76,9 +81,12 @@ XXE, predictable random for secrets, Spring CSRF off, all actuator endpoints exp
 pytest, `ruff` with the factory's `checks/ruff-slop.toml` — SlopCodeBench's curated slop codes plus F, B, UP, SIM;
 no repo config is read — counted on the lines the change adds: `UP` catches Python-2 habits such as `%`
 formatting, `BLE` blind excepts, `ERA` commented-out code), `typescript` (vitest,
-`tsc` if `tsconfig.json`, eslint, jscpd if `.jscpd.json`, licences), `vite`, `node`, and the **experimental**
-`java` (Maven, read-only chained repo `m2repo`) and `java-gradle` (Gradle, `GRADLE_RO_DEP_CACHE`), both not yet
-run on a real job; their headers say how the operator fills the offline dependency cache.
+`tsc` if `tsconfig.json`, eslint, jscpd if `.jscpd.json`, licences), `vite`, `node`, and
+`java` (Maven, read-only chained repo `m2repo`) and `java-gradle` (Gradle, `GRADLE_RO_DEP_CACHE`). The Java manifests
+were run in the sandbox on sample projects (Maven 3.10, Gradle 9.9, JDK 27: unit, Checkstyle, duplicates, sast,
+hygiene; each failing on a planted defect), not yet on a real job; their headers say how the operator fills the
+offline dependency cache. Java takes `user.home` from the OS account, not `$HOME`, so they pass the check's own empty
+home (`{home}`) explicitly: otherwise Maven writes to the operator's `~/.m2` and reads its `settings.xml`.
 
 `factory erosion --repo-id <id> [--write]` measures the whole repo at its base branch with the same rules,
 keeps a dated snapshot in `data_dir/erosion/<id>/`, prints the trend and the worst functions, and, when more
@@ -687,9 +695,28 @@ for the current `plan_digest` — a new plan requires a new approval.
 
 ```sh
 uv run factory --json status --job <id>            # plan_estimate field
+uv run factory plan show <id> [--out plan.md]      # the plan to read: hard-to-change decisions, task graph, tasks
 uv run factory plan approve <id> [--budget 60]     # sets the job limit (default: the suggested one)
 uv run factory resume <id>
 ```
+
+### Expected pain (`pain.py`, `budget.approve_hard_to_change`)
+
+Human attention goes where a mistake is costly to reverse. The planner names each such decision of its plan in
+`hard_to_change` (`migration`, `data_schema`, `persisted_format`, `public_contract`, `dependency`, `auth_model`,
+`external_integration`, `other`), with the tasks that make it, what a later change would cost, the choice and the
+options considered; cheap, reversible details (copy, layout, internal helpers) it decides quickly. Then:
+
+- the controller refuses a plan whose task changes a migration, schema (`schema.prisma`, `db/schema.ts`, `.proto`…)
+  or published contract file (`openapi.yaml`, `.graphql`) that no item names (an analysis round goes back to the
+  planner); the decomposition review judges the rest (persisted formats, auth, dependencies) — checklist point 9;
+- a task that changes such a file is at least `medium` difficulty: it never runs on the small model;
+- a plan with any hard-to-change item waits for `factory plan approve` even below `auto_approve_below_usd`; the
+  stop reason lists the items first, and the dashboard shows them above the approve button
+  (`approve_hard_to_change: false` turns this off);
+- `factory plan show` renders the plan for reading: the items, a Mermaid task graph (drawn by GitHub, Obsidian and
+  VS Code; one-way tasks outlined in red) and a table with each task's title, difficulty, risk, dependencies and files.
+  The same page is exported as `openspec/changes/<id>/plan-review.md`. Tasks carry a short `title` for this.
 
 ## Knowledge graph and Obsidian vault (`knowledge.py`)
 

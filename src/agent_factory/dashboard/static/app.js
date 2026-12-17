@@ -250,7 +250,15 @@ function decisionsForm(pending) {
 function planForm(job) {
   const est = job.plan_estimate;
   const input = h("input", { type: "number", min: "1", step: "1", value: String(est.suggested_limit_usd), "aria-label": "Job budget in USD" });
+  const hard = est.hard_to_change || [];
   return h("div", {},
+    hard.length ? h("div", { class: "hard-to-change" },
+      h("h3", {}, `Hard to change later (${hard.length}): read these before you approve`),
+      h("ul", {}, hard.map((x) => h("li", {},
+        h("strong", {}, x.what), ` · ${x.kind.replace(/_/g, " ")} · ${x.task_ids.join(", ")}`,
+        h("div", { class: "small" }, `Why: ${x.why}`),
+        x.chosen ? h("div", { class: "small" }, `Chosen: ${x.chosen}`) : null,
+        ...(x.alternatives || []).map((a) => h("div", { class: "small muted" }, `Considered: ${a}`)))))) : null,
     h("p", {}, `The plan has ${est.tasks} tasks. Estimate ${usd(est.estimate_usd)} (${est.basis}); suggested budget ${usd(est.suggested_limit_usd)}.`),
     h("label", {}, "Budget (USD) ", input),
     h("div", { class: "actions" },

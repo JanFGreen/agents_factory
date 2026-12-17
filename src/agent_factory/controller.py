@@ -289,11 +289,13 @@ class Controller:
         estimate = ctx.get("plan_estimate")
         if not estimate or estimate.get("plan_digest") != self.plan_key(job_id):
             return GuardResult(False, "no cost estimate for the current plan")
-        if estimate["estimate_usd"] <= budget.auto_approve_below_usd:
+        hard = budget.approve_hard_to_change and bool(estimate.get("hard_to_change"))
+        if estimate["estimate_usd"] <= budget.auto_approve_below_usd and not hard:
             return GuardResult(True, "estimate below the auto-approve limit")
         approval = ctx.get("plan_approval") or {}
         if approval.get("plan_digest") != self.plan_key(job_id):
-            return GuardResult(False, f"cost estimate ${estimate['estimate_usd']} is not approved for the current plan")
+            return GuardResult(False, f"cost estimate ${estimate['estimate_usd']} is not approved for the current plan"
+                                      + (" (it has hard-to-change decisions)" if hard else ""))
         return GuardResult(True, "approved")
 
     def plan_key(self, job_id: str) -> str | None:

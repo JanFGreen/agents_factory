@@ -41,7 +41,7 @@ from .evidence import EvidenceError, EvidenceStore, Producer
 from .features import NormalizedFeature, classify, load_feature, path_rank, record_classification, store_feature
 from .identities import InputIdentity, ResultKind, digest
 from .lanes import ParallelLanes
-from . import knowledge, lessons, repomap, stacks
+from . import knowledge, lessons, pain, planview, repomap, stacks
 from .policy import (FILE_SCOPE_RULE, RISK_ORDER, VERIFIABLE_RULE, SCOPE_SELF_CHECK, effect_sites, evaluate_diff, is_test_file, is_ui_path,
                      max_risk, merge_signals, security_triggers)
 from .preview import PreviewServer
@@ -1393,7 +1393,8 @@ class Factory(ParallelLanes):
         tasks.update({t.task_id: t for t in patch.tasks})
         with self.store.tx() as conn:
             self.store.event(conn, job_id, "plan.revised", {"changed": changed, "added": added, "removed": list(patch.removed_task_ids)})
-        return PlanPayload(tasks=list(tasks.values()), future_needs=patch.future_needs or previous.future_needs), {
+        return PlanPayload(tasks=list(tasks.values()), future_needs=patch.future_needs or previous.future_needs,
+                           hard_to_change=patch.hard_to_change or previous.hard_to_change), {
             "changed": changed, "added": added, "removed": list(patch.removed_task_ids),
             "previous_findings": self._ctx(job_id).get("analysis_findings", [])}
 
@@ -1437,6 +1438,8 @@ class Factory(ParallelLanes):
                 job_id, "factory-decomposition-review", revised), inputs={
             "feature": self._feature(job_id), "spec": ctx["spec"], "plan": ctx["plan"], "controller_dag_problems": dag.problems,
             "controller_difficulty": self._task_difficulty(job_id, plan.tasks), "file_scope_rule": FILE_SCOPE_RULE,
+            # the hard-to-change paths the controller found; the reviewer judges the rest of hard_to_change
+            "controller_hard_to_change": pain.detect(plan.tasks),
             "knowledge": self._knowledge_context(job_id), "api_map": self._api_map(job_id),
             "project_notes": self._project_notes(job_id),
             # a patched plan: check the previous findings and the changed tasks against the rest, not the whole plan again
@@ -1458,6 +1461,7 @@ class Factory(ParallelLanes):
         problems += [f"{t.task_id} is hard ({'; '.join(difficulty[t.task_id]['reasons']) or 'planner label'}): split it into "
                      "smaller tasks, or give the reason it cannot be split as difficulty_reasons ['indivisible: ...']"
                      for t in plan.tasks if difficulty[t.task_id]["difficulty"] == "hard" and not indivisible(t)]
+        problems += pain.problems(plan.tasks, plan.hard_to_change)
         for need in plan.future_needs:
             if need.status == "hypothetical" and any(need.description.lower() in t.acceptance.lower() for t in plan.tasks):
                 problems.append(f"hypothetical need is being built: {need.description}")
@@ -1506,8 +1510,10 @@ class Factory(ParallelLanes):
         if ctx.get("options_review"):
             (change / "decision-review.json").write_text(json.dumps(ctx["options_review"], indent=2, ensure_ascii=False))
         plan = ctx.get("plan") or {}
-        lines = [f"- [ ] {t['task_id']}: {t['acceptance']}" for t in plan.get("tasks", [])]
+        lines = [f"- [ ] {t['task_id']}: {(t.get('title') + ' - ') if t.get('title') else ''}{t['acceptance']}" for t in plan.get("tasks", [])]
         (change / "tasks.md").write_text("## Tasks\n\n" + "\n".join(lines) + "\n")
+        if plan.get("tasks"):
+            (change / "plan-review.md").write_text(self.plan_review(job_id))
         (change / "future-needs.md").write_text(
             "# Future needs\n\n" + "\n".join(f"- [{n['status']}] {n['description']}" for n in plan.get("future_needs", [])) + "\n"
         )
@@ -1545,16 +1551,36 @@ class Factory(ParallelLanes):
             tasks = [json.loads(r["spec_json"]) for r in self.store.all(
                 "SELECT spec_json FROM tasks WHERE job_id = ? ORDER BY order_idx", (job_id,))]
             est = estimate_plan(self.store, job_id, tasks, self.cfg.factory.budget.reserve_for_verification_fraction)
-            self._set_ctx(job_id, plan_estimate={**est, "plan_digest": key})
+            hard = pain.review([TaskSpec.model_validate(t) for t in tasks], pain.declared(self._ctx(job_id).get("plan")))
+            self._set_ctx(job_id, plan_estimate={**est, "plan_digest": key, "hard_to_change": hard})
             with self.store.tx() as conn:
-                self.store.event(conn, job_id, "plan.estimated", {k: est[k] for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis")})
+                self.store.event(conn, job_id, "plan.estimated", {**{k: est[k] for k in ("tasks", "estimate_usd", "suggested_limit_usd", "basis")},
+                                                                  "hard_to_change": [h["what"] for h in hard]})
         approval = self.controller.plan_approval(job_id)
         if not approval.ok:
             est = self._ctx(job_id)["plan_estimate"]
+            hard = est.get("hard_to_change") or []
             raise StageBlocked(S.NEEDS_HUMAN, (
-                f"plan estimate ${est['estimate_usd']} for {est['tasks']} tasks (~{est['rounds_per_task']} rounds/task, "
+                (f"read the hard-to-change decisions first ({len(hard)}): "
+                 + "; ".join(f"{h['what']} ({h['kind'].replace('_', ' ')}, {', '.join(h['task_ids'])})" for h in hard)
+                 + f". Whole plan: `factory plan show {job_id}`. " if hard else "")
+                + f"plan estimate ${est['estimate_usd']} for {est['tasks']} tasks (~{est['rounds_per_task']} rounds/task, "
                 f"basis: {est['basis']}; spent so far ${est['spent_usd']}); suggested budget ${est['suggested_limit_usd']:.0f}. "
                 f"Approve: `factory plan approve {job_id} [--budget USD]`, then `factory resume {job_id}`; or `factory cancel {job_id}`."))
+
+    def plan_review(self, job_id: str) -> str:
+        """The current plan as a human reads it before approving it (agent_factory.planview)."""
+        ctx = self._ctx(job_id)
+        tasks = [json.loads(r["spec_json"]) for r in self.store.all(
+            "SELECT spec_json FROM tasks WHERE job_id = ? ORDER BY order_idx", (job_id,))] or (ctx.get("plan") or {}).get("tasks", [])
+        if not tasks:
+            raise TransitionRefused("the job has no plan yet")
+        est = ctx.get("plan_estimate")
+        current = est if est and est.get("plan_digest") == self.controller.plan_key(job_id) else None
+        hard = current["hard_to_change"] if current and "hard_to_change" in current else pain.review(
+            [TaskSpec.model_validate(t) for t in tasks], pain.declared(ctx.get("plan")))
+        difficulty = {tid: a["difficulty"] for tid, a in (ctx.get("task_difficulty") or {}).get("tasks", {}).items()}
+        return planview.markdown(job_id, (ctx.get("intake") or {}).get("goal", ""), tasks, hard, current, difficulty)
 
     def approve_plan(self, job_id: str, budget_usd: float | None, actor: str, reason: str) -> dict:
         ctx = self._ctx(job_id)

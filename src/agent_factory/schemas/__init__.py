@@ -199,6 +199,7 @@ class SpecEvaluationPayload(Model):
 
 class TaskSpec(Model):
     task_id: str = Field(pattern=r"^TASK-[A-Za-z0-9_-]+$")
+    title: str = Field(default="", max_length=80)  # what the task delivers, for the human reading the plan
     requirement_ids: list[str]
     depends_on: list[str] = []
     inputs: list[str] = []
@@ -215,9 +216,24 @@ class TaskSpec(Model):
     difficulty_reasons: list[str] = []
 
 
+HardToChangeKind = Literal["migration", "data_schema", "persisted_format", "public_contract", "dependency", "auth_model",
+                           "external_integration", "other"]
+
+
+class HardToChange(Model):
+    """A decision of the plan that is expensive to reverse once built and used (agent_factory.pain)."""
+    what: str
+    kind: HardToChangeKind
+    task_ids: list[str]
+    why: str                     # what changing it later would cost (data to migrate, clients to update)
+    chosen: str = ""
+    alternatives: list[str] = []  # the options considered and why not
+
+
 class PlanPayload(Model):
     tasks: list[TaskSpec]
     future_needs: list[FutureNeed] = []
+    hard_to_change: list[HardToChange] = []
     # A revision (inputs.revision): the plan_digest it patches; `tasks` then holds only changed and new tasks.
     revision_of: str | None = None
     removed_task_ids: list[str] = []

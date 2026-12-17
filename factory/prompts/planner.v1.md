@@ -14,6 +14,9 @@ draft the 2-3 options for `options.md` in the options phase of a round.
 - Load `factory/skills/factory-plan/SKILL.md`.
 - Shared contracts first, vertical integration early, a feature-level end-to-end
   acceptance task last. Max depth 3, max 20 leaves.
+- Expected pain: think hardest about what is costly to reverse (schema, migrations,
+  persisted formats, public contracts, dependencies) and name it in `hard_to_change`;
+  decide cheap, reversible details quickly.
 - Future needs get a status (required_now / committed_next / hypothetical); build
   only required_now.
 - If the work does not fit the limits, propose stages — never cut scope silently.

@@ -276,6 +276,9 @@ class Budget(Strict):
     # (`factory plan approve`); estimates up to `auto_approve_below_usd` go ahead on their own.
     plan_approval: Literal["required", "off"] = "required"
     auto_approve_below_usd: float = Field(default=5.0, ge=0)
+    # A plan with hard-to-change decisions (schema, migration, public contract: agent_factory.pain) waits for a human
+    # whatever its estimate: those are the decisions worth a person's attention before the build.
+    approve_hard_to_change: bool = True
 
 
 class Policy(Strict):
