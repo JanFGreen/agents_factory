@@ -25,3 +25,9 @@ checks:
     timeout_seconds: 600
     required: true
     stage: task
+  - name: duplicates                    # no new clone of existing code (the factory's pinned jscpd; lines the change adds)
+    argv: ["{python}", "{factory}/factory/checks/duplicates.py", "--base", "{base_sha}",
+           "--jscpd", "{factory}/tools/jscpd/node_modules/.bin/jscpd", "--min-tokens", "50"]
+    timeout_seconds: 300
+    required: true
+    stage: task

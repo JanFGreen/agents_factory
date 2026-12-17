@@ -61,10 +61,10 @@ def test_include_names_are_manifest_names_not_paths(tmp_path):
 
 
 @pytest.mark.parametrize("name,native,js", [
-    ("default", ["unit", "lint"], []),
+    ("default", ["unit", "lint", "duplicates"], []),
     ("typescript", ["unit", "typecheck", "lint", "duplicates", "licenses"], ["anti-slop"]),
-    ("java", ["unit", "lint"], []),
-    ("java-gradle", ["unit", "lint"], []),
+    ("java", ["unit", "lint", "duplicates"], []),
+    ("java-gradle", ["unit", "lint", "duplicates"], []),
 ])
 def test_every_language_manifest_gets_the_shared_layer(name, native, js):
     m = load_checks(CHECKS / f"{name}.yaml")

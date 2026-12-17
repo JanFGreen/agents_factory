@@ -214,3 +214,65 @@ def test_anti_slop_refuses_unjustified_type_assertions_on_added_lines_only(gate)
     assert bad.verdict == "FAIL_CODE", bad.excerpt
     assert "src/new.ts:1" in bad.excerpt and "SAFETY" in bad.excerpt and "assertion chain" in bad.excerpt
     assert "legacy.ts" not in bad.excerpt.split("findings on added lines")[0] and "cast.test.ts" not in bad.excerpt
+
+
+JSCPD = ROOT / "tools" / "jscpd" / "node_modules" / ".bin" / "jscpd"
+
+_PRICE = """def {name}(items, tax):
+    subtotal = 0
+    for item in items:
+        if item.discount:
+            subtotal += item.price * (1 - item.discount)
+        else:
+            subtotal += item.price
+    shipping = 5 if subtotal < 100 else 0
+    return round(subtotal * (1 + tax) + shipping, 2)
+"""
+
+
+@pytest.mark.skipif(not JSCPD.exists(), reason="NOT_RUN: jscpd not installed (cd tools/jscpd && npm ci)")
+def test_duplicates_refuses_a_new_copy_but_not_legacy_clones(gate):
+    runner, wt = gate
+    check = _check("default", "duplicates")
+    (wt / "app").mkdir()
+    (wt / "app" / "a.py").write_text(_PRICE.format(name="total"))
+    (wt / "app" / "b.py").write_text(_PRICE.format(name="total"))  # a legacy clone: not this change's fault
+    (wt / "app" / "c.py").write_text(_PRICE.format(name="unrelated").replace("subtotal", "acc").replace("item", "row"))
+    base = _commit(wt, "base")
+    (wt / "app" / "a.py").write_text(_PRICE.format(name="total") + "\n\ndef helper():\n    return 1\n")
+    (wt / "tests").mkdir()
+    (wt / "tests" / "test_x.py").write_text(_PRICE.format(name="test_total"))  # tests are not measured
+    _commit(wt, "touch a file with a legacy clone elsewhere")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    assert "0 touching lines this change added" in ok.excerpt
+    (wt / "app" / "d.py").write_text(_PRICE.format(name="order_total").replace("subtotal", "acc"))  # renamed: still a copy
+    bad = _run(runner, wt, check, base)
+    assert bad.verdict == "FAIL_CODE", bad.excerpt
+    assert "app/d.py:1-9 repeats" in bad.excerpt or "repeats app/d.py:1-9" in bad.excerpt
+    assert "test_x.py" not in bad.excerpt
+
+
+@pytest.mark.skipif(not SEMGREP.exists(), reason="NOT_RUN: pinned semgrep not installed (uv sync --project tools/semgrep)")
+def test_sast_has_java_rules(gate):
+    runner, wt = gate
+    check = _check("java", "sast")
+    (wt / "src").mkdir()
+    (wt / "src" / "Old.java").write_text('class Old { void a(Statement s, String n) { s.executeQuery("x" + n); } }\n')
+    base = _commit(wt, "base")
+    (wt / "src" / "Safe.java").write_text(
+        "class Safe {\n  Object a(Connection c, String n) throws Exception {\n"
+        '    PreparedStatement p = c.prepareStatement("SELECT * FROM u WHERE n = ?");\n    p.setString(1, n);\n'
+        '    return MessageDigest.getInstance("SHA-256");\n  }\n}\n')
+    _commit(wt, "safe")
+    ok = _run(runner, wt, check, base)
+    assert ok.verdict == "PASS", ok.excerpt
+    (wt / "src" / "Bad.java").write_text(
+        "class Bad {\n  void a(Statement s, String n) throws Exception {\n"
+        '    s.executeQuery("SELECT * FROM u WHERE n = \'" + n + "\'");\n'
+        '    Runtime.getRuntime().exec("convert " + n);\n    MessageDigest.getInstance("MD5");\n'
+        '    Object o = new ObjectInputStream(new FileInputStream("x")).readObject();\n  }\n}\n')
+    _commit(wt, "unsafe")
+    bad = _run(runner, wt, check, base)
+    assert bad.verdict == "FAIL_CODE"
+    assert "Old.java" not in bad.excerpt

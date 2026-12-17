@@ -67,6 +67,11 @@ and judge only what the change did relative to the job base, so legacy code neve
 
 | `anti-slop` (layer `js.yaml`, TS/JS manifests only) | vendored [dmmulroy/anti-slop](https://github.com/dmmulroy/anti-slop) Oxlint rules (`tools/oxlint`, choice and reasons in `checks/oxlint-slop.jsonc`): a type assertion without a `// SAFETY:` comment, chained assertions, widen-then-assert, `unknown` aliases, `object` parameters, `Reflect.get/apply`, quadratic accumulator copies. Lines the change adds, tests not measured; needs `cd tools/oxlint && npm ci` and the repo's Node 22.18+. |
 
+| `duplicates` (Python and Java manifests; TS repos keep their own jscpd with a baseline) | `checks/duplicates.py` with the factory's pinned jscpd (`tools/jscpd`, `npm ci` there): a clone that touches a line the change added, also with renamed variables (`--ignore-identifiers`); legacy clones, tests and vendored code are not counted. |
+
+`sast` rules cover JS/TS, Python and Java (SQL and command injection, deserialization, weak crypto, TLS checks off,
+XXE, predictable random for secrets, Spring CSRF off, all actuator endpoints exposed).
+
 `nosemgrep` in an added line is a policy violation like `@ts-ignore`. Language manifests: `default` (Python:
 pytest, `ruff` with the factory's `checks/ruff-slop.toml` — SlopCodeBench's curated slop codes plus F, B, UP, SIM;
 no repo config is read — counted on the lines the change adds: `UP` catches Python-2 habits such as `%`

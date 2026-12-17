@@ -1,0 +1,9 @@
+{
+  "name": "agent-factory-jscpd-tool",
+  "private": true,
+  "description": "Pinned jscpd for the trusted duplicates check of repos without their own (factory/checks/duplicates.py).",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "jscpd": "5.4.1"
+  }
+}

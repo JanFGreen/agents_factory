@@ -170,3 +170,118 @@ rules:
     severity: ERROR
     message: "Flask debug mode exposes an interactive debugger (remote code execution)."
     pattern: $APP.run(..., debug=True, ...)
+  # --- Java ------------------------------------------------------------------------
+  - id: java-sql-concat
+    languages: [java]
+    severity: ERROR
+    message: "SQL built by string concatenation or format: SQL injection. Use a PreparedStatement with ? parameters (or the framework's named parameters)."
+    pattern-either:
+      - pattern: $S.executeQuery($A + $B)
+      - pattern: $S.executeUpdate($A + $B)
+      - pattern: $S.execute($A + $B)
+      - pattern: $C.prepareStatement($A + $B, ...)
+      - pattern: $S.executeQuery(String.format(...))
+      - pattern: $S.executeUpdate(String.format(...))
+      - pattern: $C.prepareStatement(String.format(...), ...)
+      - pattern: $EM.createQuery($A + $B, ...)
+      - pattern: $EM.createNativeQuery($A + $B, ...)
+      - pattern: $T.query($A + $B, ...)
+      - pattern: $T.update($A + $B, ...)
+  - id: java-command-injection
+    languages: [java]
+    severity: ERROR
+    message: "Command line built from a value and run through a shell or as one string: command injection. Pass a fixed program and an argument list to ProcessBuilder."
+    pattern-either:
+      - pattern: Runtime.getRuntime().exec($A + $B, ...)
+      - pattern: Runtime.getRuntime().exec(String.format(...), ...)
+      - pattern: new ProcessBuilder("sh", "-c", $X, ...)
+      - pattern: new ProcessBuilder("bash", "-c", $X, ...)
+      - pattern: new ProcessBuilder("cmd", "/c", $X, ...)
+  - id: java-unsafe-deserialization
+    languages: [java]
+    severity: ERROR
+    message: "Java deserialization of a stream: remote code execution when the bytes come from outside. Use a data format (JSON) with explicit types."
+    pattern-either:
+      - pattern: (java.io.ObjectInputStream $O).readObject()
+      - pattern: new ObjectInputStream(...).readObject()
+      - pattern: new XMLDecoder(...)
+  - id: java-weak-crypto
+    languages: [java]
+    severity: ERROR
+    message: "Broken hash or cipher (MD5, SHA-1, DES, RC4, ECB mode): use SHA-256+ for digests, AES/GCM for encryption, and a password hash (bcrypt, scrypt, Argon2, PBKDF2) for passwords."
+    pattern-either:
+      - pattern: MessageDigest.getInstance("MD5")
+      - pattern: MessageDigest.getInstance("SHA-1")
+      - pattern: MessageDigest.getInstance("SHA1")
+      - pattern: Cipher.getInstance("DES")
+      - pattern-regex: 'Cipher\.getInstance\(\s*"(DES|DESede|RC4|ARCFOUR|AES|AES/ECB/[^"]*|[^"]*/ECB/[^"]*)"\s*\)'
+  - id: java-tls-verify-off
+    languages: [java]
+    severity: ERROR
+    message: "TLS certificate or hostname checks switched off: any server can impersonate the real one. Keep the default verification; trust a specific CA through a truststore if needed."
+    pattern-either:
+      - pattern: |
+          new X509TrustManager() {
+            ...
+            public void checkServerTrusted(...) {}
+            ...
+          }
+      - pattern: (HostnameVerifier $V) -> true
+      - pattern: (String $H, SSLSession $S) -> true
+      - pattern: ($H, $S) -> true
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+  - id: java-xxe
+    languages: [java]
+    severity: ERROR
+    message: "XML parser with external entities enabled: XXE (file read, SSRF). Set XMLConstants.FEATURE_SECURE_PROCESSING and disallow DOCTYPE (http://apache.org/xml/features/disallow-doctype-decl) before parsing."
+    patterns:
+      - pattern-either:
+          - pattern: DocumentBuilderFactory.newInstance()
+          - pattern: SAXParserFactory.newInstance()
+          - pattern: XMLInputFactory.newInstance()
+          - pattern: XMLInputFactory.newFactory()
+      - pattern-not-inside: |
+          $F = $FACTORY.newInstance();
+          ...
+          $F.setFeature(...);
+      - pattern-not-inside: |
+          $T $F = $FACTORY.newInstance();
+          ...
+          $F.setFeature(...);
+      - pattern-not-inside: |
+          $T $F = $FACTORY.newInstance();
+          ...
+          $F.setProperty(...);
+      - pattern-not-inside: |
+          $T $F = $FACTORY.newFactory();
+          ...
+          $F.setProperty(...);
+  - id: java-insecure-random-secret
+    languages: [java]
+    severity: ERROR
+    message: "java.util.Random / Math.random for a token, key, password or id an attacker must not guess: predictable. Use SecureRandom."
+    patterns:
+      - pattern-either:
+          - pattern: $V = <... new Random(...) ...>
+          - pattern: $V = <... Math.random() ...>
+          - pattern: $T $V = <... new Random(...) ...>;
+          - pattern: $T $V = <... Math.random() ...>;
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*(token|secret|password|passwd|key|nonce|salt|otp|session).*
+  - id: java-csrf-disabled
+    languages: [java]
+    severity: ERROR
+    message: "Spring Security CSRF protection switched off: a cookie-authenticated app becomes forgeable from any site. Keep it on, or exempt only a stateless token-authenticated API path with a recorded decision."
+    pattern-either:
+      - pattern: $H.csrf().disable()
+      - pattern: $H.csrf($C -> $C.disable())
+      - pattern: $H.csrf(AbstractHttpConfigurer::disable)
+  - id: java-spring-debug-actuator
+    languages: [regex]
+    severity: ERROR
+    message: "Every Spring Boot actuator endpoint exposed over the web (heap dumps, env, config): exposes secrets and internals. Expose only health/info, or put the rest behind authentication."
+    paths:
+      include: ["*.properties", "*.yml", "*.yaml"]
+    pattern-regex: 'management\.endpoints\.web\.exposure\.include\s*[=:]\s*["'']?\*'

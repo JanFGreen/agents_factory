@@ -145,6 +145,10 @@ def cmd_doctor(args) -> int:
                            "needs": "the repo's Node 22.18+ (the rules are TypeScript)",
                            **({} if oxlint_bin.exists() else {"effect": "TypeScript repos fail the `anti-slop` check",
                                                               "fix": "cd tools/oxlint && npm ci"})}
+    jscpd_bin = (cfg.factory_dir.parent / "tools/jscpd/node_modules/.bin/jscpd").absolute()
+    report["duplicates"] = {"tool": "jscpd", "binary": str(jscpd_bin), "present": jscpd_bin.exists(),
+                            **({} if jscpd_bin.exists() else {"effect": "Python and Java repos fail the `duplicates` check",
+                                                             "fix": "cd tools/jscpd && npm ci"})}
     openspec_bin = Path("tools/openspec/node_modules/.bin/openspec")
     report["openspec"] = {"binary": str(openspec_bin), "present": openspec_bin.exists()}
     skills = sorted(p.name for p in (_factory_dir(args) / "skills").iterdir() if p.is_dir() and not p.name.startswith("_"))
