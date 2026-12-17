@@ -286,6 +286,7 @@ def _status_row(store: Store, job_id: str) -> dict:
         "next_step": f"answer the product decisions: `factory decide {job_id}`" if _pending_decisions(ctx)
         else "split into separate features: submit them in order: " + "; ".join(
             f"`factory submit --file {f} --repo-id {job['repo_id']}`" for f in ctx["split_files"]) if ctx.get("split_files")
+        else _review_advice(ctx) if job["state"] == "READY_TO_MERGE" and ctx.get("review_advice")
         else _next_step(job["state"]),
         "criteria_digest": _criteria(store, job_id) if job["state"] == "AWAITING_HUMAN_MERGE" else None,
         "needs_you": _needs_you(store, job_id),
@@ -302,6 +303,14 @@ def _needs_you(store: Store, job_id: str) -> dict | None:
         return None
     return {"kind": asked["kind"], "asks": asked["asks"],
             "options": [f"{p['action']}: {p['label']}" + (f" ({p['detail']})" if p.get("detail") else "") for p in asked["proposals"]]}
+
+
+def _review_advice(ctx: dict) -> str:
+    """merge.enabled=false: whether the merge policy asks a human to read this candidate before merging it by hand."""
+    reasons = ctx["review_advice"]["reasons"]
+    if reasons:
+        return f"read the change before you merge it ({'; '.join(reasons)}); merge is disabled (merge.enabled=false)"
+    return "locally accepted; no human review asked by the merge policy; merge is disabled (merge.enabled=false)"
 
 
 def _criteria(store: Store, job_id: str) -> str | None:

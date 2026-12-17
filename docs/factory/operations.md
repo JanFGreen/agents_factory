@@ -79,6 +79,10 @@ writes a refactoring feature request (behaviour unchanged, existing tests unchan
 
 With `merge.human_interaction: on_risk`, `merge.human_review_sample_rate` (config: 0.1) also sends that share
 of the candidates no other rule sends to a human, picked by a hash of the job id (stable across resumes).
+With `merge.enabled: false` the operator merges by hand and the same policy only advises: at `READY_TO_MERGE`
+`factory status` says either "read the change before you merge it (reasons)" or that no review is asked
+(event `merge.review_advised`, once per candidate head). The shipped config uses `on_risk`: linters and agent
+reviewers are not enough, so a human reads the subset the stakes pick.
 
 ### End-to-end tests in the browser (`e2e`, `vite.yaml`)
 

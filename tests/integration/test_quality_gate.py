@@ -152,3 +152,17 @@ def test_on_risk_sends_a_sampled_candidate_to_a_human(make_env):
     assert env.factory.run(job) == "AWAITING_HUMAN_MERGE"
     reasons = json.loads(env.events(job, "merge.human_required")[0]["payload_json"])["reasons"]
     assert reasons == ["random review sample (100% of candidates)"]
+
+
+@pytest.mark.parametrize("rate,advice", [(1.0, "read the change before you merge it (random review sample (100% of candidates))"),
+                                         (0.0, "no human review asked by the merge policy")])
+def test_with_manual_merge_the_policy_says_which_candidates_to_read(make_env, rate, advice):
+    from agent_factory.cli import _status_row
+
+    env = make_env("trivial", **{"merge.enabled": False, "merge.human_interaction": "on_risk", "merge.human_review_sample_rate": rate})
+    job = env.submit()
+    assert env.factory.run(job) == "READY_TO_MERGE"
+    assert advice in _status_row(env.store, job)["next_step"]
+    assert len(env.events(job, "merge.review_advised")) == 1
+    env.factory.run(job)  # the same candidate is not measured twice
+    assert len(env.events(job, "merge.review_advised")) == 1

@@ -219,6 +219,7 @@ class Factory(ParallelLanes):
                     continue
                 return str(state)
             if state is S.READY_TO_MERGE and not self.cfg.factory.merge.enabled:
+                self._advise_review(job_id)
                 return str(state)
             if (paused := self._pause_due(job_id)) is not None:
                 self._halt(job_id, S.PAUSED, paused)
@@ -3088,12 +3089,30 @@ class Factory(ParallelLanes):
 
     # ------------------------------------------------------------------ merge --
 
-    def _step_ready_to_merge(self, job_id: str) -> None:
-        if not self.cfg.factory.merge.enabled:
-            return
+    def _measure_merge_signals(self, job_id: str) -> None:
         wt = self._worktree(job_id)
         files = [d for d in WorkspaceManager.diff(wt, self._job(job_id)["base_sha"]) if not d.path.startswith("openspec/")]
         self._set_ctx(job_id, merge_signals={"head": self.controller.identity(job_id).head_sha, **merge_signals(files, self.cfg.factory.policy)})
+
+    def _advise_review(self, job_id: str) -> None:
+        """merge.enabled=false: the operator merges by hand, and the merge policy says which candidates to read first.
+
+        Agent reviewers and linters are not enough; a human reads the subset that the stakes pick (risk, sensitive
+        changes, size, and a random sample). Recorded once per candidate head and shown by `factory status`.
+        """
+        head = self.controller.identity(job_id).head_sha
+        if (self._ctx(job_id).get("review_advice") or {}).get("head") == head:
+            return
+        self._measure_merge_signals(job_id)
+        reasons = self.controller.human_reasons(job_id)
+        self._set_ctx(job_id, review_advice={"head": head, "reasons": reasons})
+        with self.store.tx() as conn:
+            self.store.event(conn, job_id, "merge.review_advised", {"head": head, "reasons": reasons})
+
+    def _step_ready_to_merge(self, job_id: str) -> None:
+        if not self.cfg.factory.merge.enabled:
+            return
+        self._measure_merge_signals(job_id)
         if reasons := self.controller.human_reasons(job_id):
             with self.store.tx() as conn:
                 self.store.event(conn, job_id, "merge.human_required", {"reasons": reasons})

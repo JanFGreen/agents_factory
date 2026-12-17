@@ -65,7 +65,8 @@ policy:
     medium: ["*api*", "*models*", "*schema*", "*db*"]
 merge:
   enabled: false                       # enable once the target repo is configured
-  human_interaction: "off"             # off | before_merge | on_risk (string, not boolean)
+  human_interaction: on_risk          # off | before_merge | on_risk (string, not boolean); with enabled=false the
+                                       # policy only advises (`factory status`: which candidates to read before merging)
   human_review_risk_levels: [high]
   # on_risk also sends this share of the other candidates to a human (stable per job): a sample keeps showing what the
   # automatic gate lets through. 0 turns it off.
